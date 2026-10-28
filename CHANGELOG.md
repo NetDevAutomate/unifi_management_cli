@@ -9,6 +9,16 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Breaking
 
+- `analyze foreign-bridges --json`, the MCP tool `detect_foreign_bridges` and the
+  foreign-bridges check in `diagnose all`: a bridge's `attached_to` now lists only live
+  ports, an up port that names the bridge over LLDP or as its last connection. A down port
+  that still remembers the bridge as its last connection moves to the new `remembered_on`
+  list and no longer counts as an attachment. A consumer mesh unit that moved rooms and left
+  its MAC on down ports used to look attached to several ports (the loop finding); it now
+  reports the one live port and names the others as history, so `diagnose all` can pass where
+  it failed before. An up port whose LLDP neighbour is the bridge now counts even when its
+  last connection names another MAC.
+
 - `diagnose firewall --json` and the MCP tool `firewall_check`: `vlan_matrix.connectivity_matrix`
   was a map of source network name to `{destination name: verdict}`; it is now a list of
   `{source, destination, verdict}` records, one per ordered pair of networks. A network whose
@@ -67,6 +77,26 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Added
 
+- `routeros overview`, `routeros verify FILE` and the MCP tools `get_routeros_overview` and
+  `check_routeros_links`: a read-only view of a MikroTik RouterOS 7.1+ switch inside the
+  UniFi L2 domain, over its REST API with `GET` and one-shot `monitor` only. Per port: link,
+  negotiated rate, configured auto-negotiation and speed, link-downs, bridge, pvid, tagged
+  and untagged VLANs, RSTP role, learned hosts and LLDP neighbour. `routeros verify` checks
+  the ports against a JSON or YAML list of expectations and exits 1 on any failure. A new
+  `routeros` credential family: `ROUTEROS_URL`, `ROUTEROS_USERNAME` and `ROUTEROS_PASSWORD`
+  (use a RouterOS `read`-group user), optional `ROUTEROS_VERIFY_SSL` (default false, since
+  RouterOS ships a self-signed certificate) and `ROUTEROS_TIMEOUT` (10 s). An `http://` URL
+  sends the password in clear text on every request, so it is refused (`CONFIG_INVALID` over
+  MCP, before any request) unless `ROUTEROS_ALLOW_HTTP=true`; the overview reports
+  `transport_security` (`verified`, `unverified` or `none`), and the CLI prints a warning for
+  the last two. The `ROUTEROS_*` values are masked in output like the other families.
+- `analyze third-party-switch QUERY` and the MCP tool `audit_third_party_switch`: every UniFi
+  port that faces one third-party switch, found by MAC, controller alias, hostname, vendor or
+  LLDP system name. Per live port: speed against the media's capability, profile, native and
+  tagged networks and the switch's port names from LLDP, with dual-homing, a native-VLAN
+  mismatch and a link below its media's speed flagged. The tool catalog is now 99 tools in 8
+  categories.
+
 - `unifi-mcp` can run the gateway probes `gateway_ping`, `gateway_traceroute`,
   `gateway_dns_check` and `run_latency_matrix` when started with
   `UNIFI_MCP_ALLOW_ACTIVE_PROBES=1` (exactly that value). Off by default: the four tools are
@@ -112,6 +142,13 @@ The current release is 0.4.0; only the latest release is supported.
   call's `request_audit` still lists only its own requests. (Issue 021.)
 
 ### Fixed
+
+- `ports inspect` and the MCP tool `inspect_switch_port` reported `valid ports: []` on a
+  healthy switch. The per-device read asks `stat/device/<_id>`, which the current controller
+  answers with an empty list, and then `rest/device/<_id>`, which returns the device's
+  configuration record with no port table. The inspection now keeps the device-list record
+  whenever the per-device read lacks a port table, as the other port-diagnostics tools
+  already did. (Issue 102.)
 
 - MCP: a controller session that expires mid-run is renewed by exactly one login, and no tool
   request can slip past the read-only guard while that login is in flight. The client used to

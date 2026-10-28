@@ -1,7 +1,8 @@
 ---
 title: "`inspect_switch_port` reports no ports on a live switch when `get_device_details` returns a stub"
 date: 2026-10-28
-status: open
+status: resolved
+resolved_by: 6f8a1eb
 severity: medium
 components: [port_inspect, mcp/tools]
 found_by: live use, a USW Flex 2.5G switch, port 7
@@ -35,3 +36,16 @@ Call `diagnostic_reads.load_device(client, site, switch)` in `inspect_port`
 instead of `get_device_details` directly. Add a test where `get_device_details`
 returns `{}` and the device-list record carries the port table. Also find out
 why the per-device read returned a stub for this switch (USWED36, firmware 2.1.8.971).
+
+## Resolution (2026-10-28)
+
+Fixed in 6f8a1eb. `load_device` moved from `diagnostic_reads` into `port_inspect` (which
+`diagnostic_reads` re-exports), and `inspect_port` now calls it instead of
+`get_device_details`, so the deep inspection uses the same fallback as the diagnostic
+tools. The stub has a simpler cause than a failed read: `get_device_details` asks
+`stat/device/<_id>` first, which the current controller answers with an empty list, then
+`rest/device/<_id>`, which answers with the device's configuration record (no
+`port_table`, LLDP table or counters). `load_device` keeps the device-list record from
+`stat/device`, which always carries the live port table, whenever the per-device read
+lacks one. `tests/test_port_inspect.py` covers a client whose per-device read returns
+only the configuration record.
