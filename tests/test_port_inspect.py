@@ -302,6 +302,79 @@ def test_inspect_port_invalid_port_raises():
         inspect_port(c, 'default', switch, 99)
 
 
+def _config_record_only_client(switch: dict) -> MagicMock:
+    """A client whose per-device read answers with the rest/device configuration record.
+
+    Current controllers answer ``stat/device/<_id>`` with an empty list, so
+    ``get_device_details`` falls through to ``rest/device/<_id>``: the configuration
+    record, which has ``port_overrides`` but no ``port_table``.
+    """
+    c = MagicMock()
+    c.is_unifi_os = True
+    c.base_url = 'https://1.2.3.4'
+    c.timeout = 5
+    c.get_device_details.return_value = {
+        '_id': switch['_id'],
+        'name': switch['name'],
+        'port_overrides': [{'port_idx': 5, 'portconf_id': 'prof-trunk'}],
+    }
+    c.get_lldp_info.return_value = {}
+    c.get_devices.return_value = {'data': [switch]}
+    empty = MagicMock()
+    empty.json.return_value = {'data': []}
+    empty.raise_for_status.return_value = None
+    c.session.get.return_value = empty
+    return c
+
+
+def test_inspect_port_falls_back_to_the_device_list_port_table():
+    """Regression (2026-10-27): the config record has no port_table; the device list does.
+
+    Before the fix every switch answered "Port N not found ... (valid ports: [])".
+    """
+    switch = {
+        '_id': 'sw-cfg',
+        'name': 'Mike2 Flex XG',
+        'model': 'USFXG',
+        'mac': '02:00:17:00:00:02',
+        'type': 'usw',
+        'port_table': [{'port_idx': 5, 'up': True, 'speed': 10000, 'media': '10GE'}],
+        # stat/device carries the overrides too, so the fallback record keeps them.
+        'port_overrides': [{'port_idx': 5, 'portconf_id': 'prof-trunk'}],
+    }
+    c = _config_record_only_client(switch)
+
+    result = inspect_port(c, 'default', switch, 5)
+
+    assert result.port_idx == 5
+    assert result.up is True
+    assert result.port_table['speed'] == 10000
+    assert result.port_override == {'port_idx': 5, 'portconf_id': 'prof-trunk'}
+
+
+def test_load_device_prefers_a_per_device_record_with_a_port_table():
+    """load_device keeps the per-device record only when it carries a port_table list."""
+    from unifi_mapper.port_inspect import load_device
+
+    switch = {'_id': 'sw-1', 'name': 's', 'port_table': [{'port_idx': 1}]}
+    c = MagicMock()
+    c.get_device_details.return_value = {
+        '_id': 'sw-1',
+        'port_table': [{'port_idx': 1, 'up': True}],
+    }
+    assert load_device(c, 'default', switch)['port_table'][0]['up'] is True
+
+    c.get_device_details.return_value = {'_id': 'sw-1', 'port_overrides': []}
+    assert load_device(c, 'default', switch) is switch
+
+    c.get_device_details.return_value = {}
+    assert load_device(c, 'default', switch) is switch
+
+    c.get_device_details.reset_mock()
+    assert load_device(c, 'default', {'name': 'no id'}) == {'name': 'no id'}
+    c.get_device_details.assert_not_called()
+
+
 # ---------------------------------------------------------------------------
 # _compute_freshness
 # ---------------------------------------------------------------------------

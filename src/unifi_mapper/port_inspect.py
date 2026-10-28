@@ -888,6 +888,32 @@ def resolve_switch(
     return switch
 
 
+def load_device(client: Any, site: str, device: dict[str, Any]) -> dict[str, Any]:
+    """Return the full ``stat/device`` record for ``device`` (uncleaned).
+
+    ``UnifiApiClient.get_device_details`` asks ``stat/device/<_id>`` first, which current
+    controllers answer with an empty list, and then ``rest/device/<_id>``, which answers
+    with the device's *configuration* record: no ``port_table``, no LLDP table, no
+    counters. Trusting that record made ``ports inspect`` report "valid ports: []" on
+    every switch (2026-10-27). The device-list record passed in (from ``stat/device``)
+    always carries the live port table, so it is the fallback whenever the per-device
+    read lacks one.
+
+    Args:
+        client: An authenticated controller client.
+        site: The site name.
+        device: The device's record from the device list.
+
+    Returns:
+        The per-device record when it has a ``port_table`` list, else ``device``.
+    """
+    device_id = device.get('_id')
+    details = client.get_device_details(site, device_id) if device_id else {}
+    if isinstance(details, dict) and isinstance(details.get('port_table'), list):
+        return details
+    return device
+
+
 def _build_mac_index(client: UnifiApiClient, site: str) -> tuple[dict[str, dict], dict[str, dict]]:
     """Return (mac_to_adopted_device, mac_to_historical_client) maps."""
     devs = (client.get_devices(site) or {}).get('data', [])
@@ -1266,10 +1292,15 @@ def inspect_port(
     switch: dict[str, Any],
     port_idx: int,
 ) -> PortInspectionResult:
-    """Build a PortInspectionResult from live controller data."""
+    """Build a PortInspectionResult from live controller data.
+
+    The port table comes from :func:`load_device`, so a per-device read that returns
+    the configuration record (no ``port_table``) falls back to the device-list record
+    instead of reporting every port as missing.
+    """
     device_id = switch['_id']
 
-    details = client.get_device_details(site, device_id) or {}
+    details = load_device(client, site, switch)
     port_table_entries = details.get('port_table', [])
     port_table = next((p for p in port_table_entries if p.get('port_idx') == port_idx), {})
     if not port_table:

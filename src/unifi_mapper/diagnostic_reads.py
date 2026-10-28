@@ -25,6 +25,9 @@ from unifi_mapper.port_inspect import (
     _v2_prefix,
     resolve_switch_match,
 )
+from unifi_mapper.port_inspect import (
+    load_device as load_device,
+)
 from urllib.parse import urlsplit
 
 
@@ -331,17 +334,10 @@ def resolve_device(
         raise SwitchNotFound(str(e)) from e
 
 
-def load_device(client: Any, site: str, device: dict[str, Any]) -> dict[str, Any]:
-    """Return the full ``stat/device`` record for ``device`` (uncleaned).
-
-    Falls back to the record from the device list when the per-device read
-    returns nothing useful (``get_device_details`` returns a stub on failure).
-    """
-    device_id = device.get('_id')
-    details = client.get_device_details(site, device_id) if device_id else {}
-    if isinstance(details, dict) and isinstance(details.get('port_table'), list):
-        return details
-    return device
+# ``load_device`` (the per-device read with its device-list fallback) lives in
+# ``port_inspect`` so ``inspect_port`` shares the one rule; it is re-exported from the
+# import block above (``load_device as load_device``) for the collectors that import it
+# from here.
 
 
 def port_entries(device: dict[str, Any]) -> list[dict[str, Any]]:
