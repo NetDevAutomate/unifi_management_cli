@@ -119,3 +119,4 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [101](101-get-recent-events-reads-every-page-before-keeping-the-newest.md) | `get_recent_events` reads every page before keeping the newest; an early stop changes what `matched_total` and `truncated` report (carried out of 021) | open, decision needed |
 | [102](102-inspect-switch-port-reports-no-ports-when-device-details-is-a-stub.md) | `inspect_switch_port` reports `valid ports: []` on a live switch when `get_device_details` returns a stub; `port_inspect` lacks the `load_device` fallback | resolved |
 | [103](103-get-device-events-stat-event-404-and-list-alarm-400.md) | `get_device_events` gets HTTP 404 from `stat/event` and HTTP 400 from `list/alarm` on the current controller; only the v2 system log answers | open |
+| [104](104-routeros-tools-have-no-live-account.md) | The RouterOS tools have not been run against a live switch; no env file holds `ROUTEROS_*` credentials | open |

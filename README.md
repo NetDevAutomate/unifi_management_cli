@@ -204,6 +204,8 @@ The open items live in [docs/issues](docs/issues/README.md), one file each, with
 reasoning. The ones that affect use today:
 
 - Protect tools are unverified live (034).
+- The RouterOS tools (`routeros overview`, `routeros verify` and their two MCP tools) are
+  unverified live (104).
 - PNG and SVG diagrams need Graphviz's `dot`; without it `discover` writes a placeholder and
   its report (075). MQTT needs the `mqtt` extra: `uv sync --extra mqtt` (074).
 
