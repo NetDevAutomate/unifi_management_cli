@@ -4,7 +4,7 @@ date: 2026-10-28
 status: open
 severity: low
 components: [diagnostics/events, mcp/tools]
-found_by: live use, USW Flex XG and Office USW Flex 2.5G 8
+found_by: live use, two USW switches
 ---
 
 # `get_device_events` gets HTTP 404 from `stat/event` and HTTP 400 from `list/alarm`

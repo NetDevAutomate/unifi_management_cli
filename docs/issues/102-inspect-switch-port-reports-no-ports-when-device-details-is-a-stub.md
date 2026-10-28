@@ -4,14 +4,14 @@ date: 2026-10-28
 status: open
 severity: medium
 components: [port_inspect, mcp/tools]
-found_by: live use, Office USW Flex 2.5G 8 port 7
+found_by: live use, a USW Flex 2.5G switch, port 7
 ---
 
 # `inspect_switch_port` reports no ports on a live switch when `get_device_details` returns a stub
 
 ## Problem
 
-`inspect_switch_port(switch="Office USW Flex 2.5G 8", port=7)` returned
+`inspect_switch_port(switch="Switch A", port=7)` returned
 `INVALID_PORT: Port 7 not found ... (valid ports: [])`. In the same minute,
 `get_switch_ports` on that switch returned all 10 ports, port 7 included, and
 `summarise_freshness` showed the switch informing (data age 7 s).
