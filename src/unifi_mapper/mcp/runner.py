@@ -103,6 +103,10 @@ _FAMILY_SUGGESTIONS = {
         'set UNIFI_CONFIG to an env file with PROTECT_HOST, PROTECT_USERNAME and '
         'PROTECT_PASSWORD, or export them'
     ),
+    'routeros': (
+        'set UNIFI_CONFIG to an env file with ROUTEROS_URL, ROUTEROS_USERNAME and '
+        'ROUTEROS_PASSWORD, or export them'
+    ),
 }
 
 

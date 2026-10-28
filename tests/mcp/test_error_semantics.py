@@ -449,6 +449,7 @@ async def test_gate_runs_after_validation(make_runner, monkeypatch) -> None:
     [
         ('network_api', ('UNIFI_NETWORK_HOST', 'UNIFI_NETWORK_API_KEY', 'UNIFI_NETWORK_SITE_ID')),
         ('protect', ('PROTECT_HOST', 'PROTECT_USERNAME', 'PROTECT_PASSWORD')),
+        ('routeros', ('ROUTEROS_URL', 'ROUTEROS_USERNAME', 'ROUTEROS_PASSWORD')),
     ],
 )
 async def test_family_gate(make_runner, monkeypatch, family, keys) -> None:

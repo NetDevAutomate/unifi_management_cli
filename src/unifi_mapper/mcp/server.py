@@ -5,8 +5,8 @@ Implements the Code Mode architecture pattern with:
 - Lazy loading of tool definitions
 - Progressive disclosure of tool information
 
-Tool categories: analysis, connectivity, diagnostics, discovery, network, observability
-and protect. Every catalog tool is read-only over MCP; tools that change the controller
+Tool categories: analysis, connectivity, diagnostics, discovery, network, observability,
+protect and routeros. Every catalog tool is read-only over MCP; tools that change the controller
 are refused and go through the ``unifi-mapper`` CLI's plan -> review -> apply flow.
 
 Two tool surfaces: ``discovery`` (the default) lists the four meta-tools
@@ -385,7 +385,7 @@ async def search_tools(
             a tool's name, description or tags (case-insensitive). Results are ranked by
             where the words hit: name, then tags, then description.
         category: Filter by category (analysis, connectivity, diagnostics,
-                  discovery, network, observability, protect; any case)
+                  discovery, network, observability, protect, routeros; any case)
         tags: Filter by tags (e.g., ["ip", "vlan", "stp"])
         detail_level: "summary" (name + description; a tool that changes the controller
             carries mutates: true and is refused by execute_tool) or "full" (includes
@@ -428,6 +428,7 @@ async def list_categories() -> dict[str, list[str]]:
         - network: Network control plane (Firewall, ACL, DNS, DPI)
         - observability: Device events and port counter trends
         - protect: UniFi Protect integration (cameras, events, AI)
+        - routeros: a MikroTik RouterOS switch inside the UniFi L2 domain (REST)
 
     Returns:
         Dictionary mapping category names to tool lists
@@ -556,7 +557,8 @@ CATEGORY_SUMMARY = (
     'performance, security, switch-port inspection), discovery (device, IP, MAC, client '
     'tracing and history), network (firewall zones and policies, ACL, DNS, clients, '
     'networks via the Network Integration API), observability (device events, port '
-    'counter trends) and protect (UniFi Protect cameras, NVR, sensors)'
+    'counter trends), protect (UniFi Protect cameras, NVR, sensors) and routeros (a '
+    'MikroTik switch inside the UniFi L2 domain: its links, VLANs, RSTP and neighbours)'
 )
 
 

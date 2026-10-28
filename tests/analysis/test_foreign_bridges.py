@@ -164,6 +164,96 @@ def test_bridge_location_unknown_is_still_reported() -> None:
     assert report.bridges[0].attached_to == []
 
 
+def _down_port(idx: int, profile: str, last_mac: str) -> dict:
+    """A port that is down but still remembers ``last_mac`` as its last connection."""
+    p = _port(idx, profile, last_mac=last_mac)
+    p['up'] = False
+    return p
+
+
+def test_down_ports_that_remember_the_bridge_are_history_not_attachments() -> None:
+    """Regression (2026-10-27): a bridge moved between rooms left its MAC on three down ports.
+
+    ``last_connection`` survives the cable being pulled, so counting it made a single-homed
+    switch look attached to four ports and raised a CRITICAL loop finding for a loop that
+    did not exist. Only ports that are up count; the down ones are reported as history.
+    """
+    live = _switch(FLEX8, 'Lounge Flex8', [_port(5, 'prof-access', last_mac=EERO)])
+    old_a = _switch(FLEX5, 'Lounge Flex 2.5G 5', [_down_port(3, 'prof-access', EERO)])
+    old_b = _switch('02:00:21:00:00:01', 'Hall Lite 8', [_down_port(7, 'prof-trunk', EERO)])
+    clients = [
+        {'mac': EERO, 'sw_mac': FLEX8, 'sw_port': 5, 'oui': 'eero inc.'},
+        {'mac': 'aa:bb:cc:00:00:02', 'sw_mac': EERO, 'sw_port': 1},
+    ]
+
+    report = detect_foreign_bridges_from_data([live, old_a, old_b], clients, [ACCESS, TRUNK])
+
+    bridge = report.bridges[0]
+    assert bridge.attached_to == [('Lounge Flex8', 5)]
+    assert bridge.remembered_on == [('Lounge Flex 2.5G 5', 3), ('Hall Lite 8', 7)]
+    assert bridge.trunk_ports == [], 'a trunk on a down port is not an exposure'
+    assert not any(f.loop_risk for f in report.findings)
+    assert report.validation_passed is True
+    assert 'remembered on 2 down port(s)' in report.findings[0].message
+
+
+def test_lldp_neighbour_on_a_live_port_is_an_attachment_even_without_last_connection() -> None:
+    """A managed switch that speaks LLDP is located by chassis id, and named as such."""
+    switch = _switch(FLEX8, 'Lounge Flex8', [_port(5, 'prof-access')])
+    switch['lldp_table'] = [{'chassis_id': EERO.upper(), 'port_id': 'ether1', 'local_port_idx': 5}]
+    other = _switch(FLEX5, 'Lounge Flex 2.5G 5', [_port(3, 'prof-access')])
+    other['lldp_table'] = [{'chassis_id': EERO, 'port_id': 'ether4', 'port_idx': 3}]
+    clients = [
+        {'mac': EERO, 'sw_mac': FLEX8, 'sw_port': 5},
+        {'mac': 'aa:bb:cc:00:00:02', 'sw_mac': EERO, 'sw_port': 2},
+    ]
+
+    report = detect_foreign_bridges_from_data([switch, other], clients, [ACCESS])
+
+    bridge = report.bridges[0]
+    assert bridge.attached_to == [('Lounge Flex8', 5), ('Lounge Flex 2.5G 5', 3)]
+    assert bridge.speaks_lldp is True
+    assert bridge.lldp_port_ids == ['ether1', 'ether4']
+    loop = [f for f in report.findings if f.loop_risk]
+    assert loop and loop[0].severity == 'CRITICAL'
+    assert 'may run RSTP itself' in loop[0].message
+    assert 'ether1, ether4' in loop[0].message
+
+
+def test_a_bridge_without_lldp_gets_the_consumer_wording() -> None:
+    """Two live last_connection ports and no LLDP: the classic eero loop message."""
+    devices = [
+        _switch(FLEX8, 'Lounge Flex8', [_port(8, 'prof-access', last_mac=EERO)]),
+        _switch(FLEX5, 'Lounge Flex 2.5G 5', [_port(3, 'prof-access', last_mac=EERO)]),
+    ]
+    clients = [
+        {'mac': EERO, 'sw_mac': FLEX8, 'sw_port': 8, 'oui': 'eero inc.'},
+        {'mac': 'aa:bb:cc:00:00:02', 'sw_mac': EERO, 'sw_port': 1},
+    ]
+
+    report = detect_foreign_bridges_from_data(devices, clients, [ACCESS])
+
+    assert report.bridges[0].speaks_lldp is False
+    loop = [f for f in report.findings if f.loop_risk][0]
+    assert 'does not relay BPDUs' in loop.message
+    assert 'may run RSTP' not in loop.message
+
+
+def test_a_port_without_an_up_flag_still_counts_as_attached() -> None:
+    """Older fixtures and some device records omit ``up``; absence is not evidence of down."""
+    port = {'port_idx': 8, 'portconf_id': 'prof-access', 'last_connection': {'mac': EERO}}
+    devices = [_switch(FLEX8, 'Lounge Flex8', [port])]
+    clients = [
+        {'mac': EERO, 'sw_mac': FLEX8, 'sw_port': 8},
+        {'mac': 'aa:bb:cc:00:00:02', 'sw_mac': EERO, 'sw_port': 1},
+    ]
+
+    report = detect_foreign_bridges_from_data(devices, clients, [ACCESS])
+
+    assert report.bridges[0].attached_to == [('Lounge Flex8', 8)]
+    assert report.bridges[0].remembered_on == []
+
+
 def test_an_override_trunk_profile_is_the_one_judged() -> None:
     """Issue 026: the port table says access, but the override the switch runs is a trunk."""
     switch = _switch(FLEX8, 'Lounge Flex8', [_port(8, 'prof-access', last_mac=EERO)])

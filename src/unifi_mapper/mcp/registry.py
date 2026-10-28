@@ -35,7 +35,7 @@ def default_manifests_dir() -> Path:
     return Path(str(importlib.resources.files('unifi_mapper.mcp') / 'manifests'))
 
 
-CredentialFamily = Literal['controller', 'network_api', 'protect', 'none']
+CredentialFamily = Literal['controller', 'network_api', 'protect', 'routeros', 'none']
 CREDENTIAL_FAMILIES: tuple[str, ...] = get_args(CredentialFamily)
 
 # Every key a manifest tool entry may carry, with the type its value must have.

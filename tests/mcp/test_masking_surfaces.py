@@ -20,7 +20,13 @@ from unifi_mapper.mcp.runner import ExecuteResult, ToolRunner
 
 
 REDACTED = '***redacted***'
-SECRETS = (fakes.SECRET_TOKEN, fakes.SECRET_API_KEY, fakes.SECRET_PASSWORD, fakes.AUTHKEY)
+SECRETS = (
+    fakes.SECRET_TOKEN,
+    fakes.SECRET_API_KEY,
+    fakes.SECRET_PASSWORD,
+    fakes.SECRET_ROUTEROS,
+    fakes.AUTHKEY,
+)
 
 
 @pytest.fixture
@@ -29,6 +35,7 @@ def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ToolRunner:
     monkeypatch.setenv('UNIFI_CONSOLE_API_TOKEN', fakes.SECRET_TOKEN)
     monkeypatch.setenv('UNIFI_NETWORK_API_KEY', fakes.SECRET_API_KEY)
     monkeypatch.setenv('PROTECT_PASSWORD', fakes.SECRET_PASSWORD)
+    monkeypatch.setenv('ROUTEROS_PASSWORD', fakes.SECRET_ROUTEROS)
     monkeypatch.setenv('FOO_TOKEN', 'true')  # unrelated: must not turn 'true' into a mask
     return ToolRunner(fakes.fake_registry(tmp_path), settings=ServerSettings())
 
@@ -73,7 +80,7 @@ async def test_untyped_result_is_masked(runner) -> None:
 async def test_env_values_in_free_text_are_masked_but_true_survives(runner) -> None:
     out = await _run(runner, 'returns_env_secrets')
     assert out['result'] == {
-        'summary': f'used {REDACTED} and {REDACTED} and {REDACTED}',
+        'summary': f'used {REDACTED} and {REDACTED} and {REDACTED} and {REDACTED}',
         'flag': 'true',
     }
 
@@ -223,3 +230,4 @@ async def test_config_status_resource_has_key_names_only(direct) -> None:
     assert 'UNIFI_CONSOLE_API_TOKEN' in families['controller']['present']
     assert 'UNIFI_NETWORK_API_KEY' in families['network_api']['present']
     assert 'PROTECT_PASSWORD' in families['protect']['present']
+    assert 'ROUTEROS_PASSWORD' in families['routeros']['present']

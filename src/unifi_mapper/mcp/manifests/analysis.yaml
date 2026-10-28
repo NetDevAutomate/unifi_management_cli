@@ -174,10 +174,37 @@ tools:
     description: >-
       Detect wired third-party (foreign) bridges inside the UniFi L2 domain - consumer mesh
       units and unmanaged switches that forward frames but do not participate in RSTP.
-      Flags CRITICAL when one bridge touches two switch ports (an L2 loop spanning tree
-      cannot break) or sits on a trunk profile (exports every VLAN to its fabric).
+      Flags CRITICAL when one bridge touches two LIVE switch ports (an L2 loop spanning tree
+      cannot break unless the bridge itself runs RSTP) or sits on a trunk profile (exports
+      every VLAN to its fabric). Down ports that merely remember a bridge as their last
+      connection are listed as remembered_on and never counted.
     priority: P1
     tags: [loop, l2, third-party, bridge, mesh, eero, rstp, bpdu, trunk, storm]
+
+  audit_third_party_switch:
+    module: unifi_mapper.analysis.third_party_switch
+    handler: audit_third_party_switch
+    title: Audit Third-Party Switch
+    cli: analyze third-party-switch
+    description: >-
+      Every UniFi port that faces one third-party switch (a MikroTik CRS, say), located by
+      MAC, controller alias, hostname, vendor or LLDP system name. Per live port: speed,
+      media, autoneg, forced profile speed, STP state, the switch's own port name from LLDP,
+      the profile, the native network and the tagged networks it hands the switch. Down
+      ports that remember the switch are history (remembered_on); clients the controller
+      still places on them are stale_placements. Lists the clients attributed to the switch
+      and flags MULTI_HOMED (confirm RSTP on the switch), NATIVE_VLAN_MISMATCH between its
+      uplinks and LINKED_BELOW_MEDIA (a 10GE port at 1G/2.5G/5G). The UniFi half of a link
+      verification whose far side is get_routeros_overview. Read-only.
+    priority: P1
+    tags: [third-party, mikrotik, uplink, lldp, vlan, 10g, dual-homed, rstp, nas, read-only]
+    parameters:
+      identifier:
+        type: string
+        required: true
+        description: >-
+          The switch's chassis MAC (any notation), a controller alias or hostname, a vendor
+          name or an LLDP system name (case-insensitive substring)
 
   summarise_freshness:
     module: unifi_mapper.analysis.device_freshness

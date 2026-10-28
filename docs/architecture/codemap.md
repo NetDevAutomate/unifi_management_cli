@@ -80,7 +80,7 @@ The UniFi Management CLI is a Python package (`unifi_mapper`) that provides thre
 
 1. **CLI tools** - argparse and Typer-based command-line interfaces for network operators
 2. **Analysis and diagnostics tools** - 54 analysis modules plus the diagnostics, discovery and connectivity packages
-3. **MCP server** - A FastMCP server that exposes 96 registered tools to AI agents via the Model Context Protocol, all of them read-only against the controller
+3. **MCP server** - A FastMCP server that exposes 99 registered tools to AI agents via the Model Context Protocol, all of them read-only against the controller
 
 The codebase contains two generations of API client code. The legacy synchronous path (`api_client.py`, `port_mapper.py`, `run_methods.py`) handles the original port-mapping workflow. The modern async path (`core/utils/client.py`, `network/client.py`, `protect/client.py`) serves the analysis, network control, and Protect integration packages.
 
@@ -114,7 +114,7 @@ graph TB
     end
 
     subgraph "Domain Packages"
-        ANA["analysis/\n56 modules, 57 tools"]
+        ANA["analysis/\n57 modules, 58 tools"]
         DIA["diagnostics/\n11 modules, 12 tools"]
         DIS["discovery/\n4 modules, 5 tools"]
         CON["connectivity/\n5 modules, 4 tools"]
@@ -316,6 +316,7 @@ graph TB
 | Network control plane | `network/*`, `network_cli.py`, `mcp/tools/network.py` | Manager classes over `UniFiClient` or `UniFiNetworkClient` | Splits typed Network API resources from classic controller analysis tools. |
 | MCP exposure | `mcp/server.py`, `mcp/registry.py`, `mcp/catalog.py`, `mcp/runner.py`, `mcp/config.py`, `mcp/manifests/*.yaml`, `mcp/tools/*` | FastMCP meta-tools and direct tools; `ToolCatalog` builds each SDK tool on first use and `ToolRunner` validates, gates, runs and masks every call | Agents search metadata before loading expensive domain modules. |
 | Protect integration | `protect/*`, `monitors/protect_monitor.py`, `mcp/tools/protect.py` | Async `uiprotect` wrapper plus independent polling monitor | Protect is intentionally separate from Network API concerns. |
+| RouterOS reader | `routeros/*`, `mcp/tools/routeros.py` | Synchronous `requests` client over the RouterOS REST API (GET and one-shot `monitor` only), a per-interface merge and an expectations verifier | A MikroTik switch inside the UniFi L2 domain is the far side of a UniFi uplink; the controller cannot see its ports, VLANs or RSTP state. |
 
 **PlantUML component view.**
 
@@ -411,7 +412,7 @@ AsyncClient --> Errors
 
 ### 5.2 `typer_cli.py`
 
-**Purpose.** The `unifi-mapper` console script: a Typer + Rich CLI over the port-mapping logic and the analysis packages. Registers the top-level commands (`discover`, `diagram`, `verify`, `capabilities`, `version`, `install-completions`) and the `find`, `analyze`, `diagnose`, `inventory`, `stp`, `radio`, `ports`, `controller`, `backup`, `gateway` and `vlan-traffic` groups, 98 commands in all.
+**Purpose.** The `unifi-mapper` console script: a Typer + Rich CLI over the port-mapping logic and the analysis packages. Registers the top-level commands (`discover`, `diagram`, `verify`, `capabilities`, `version`, `install-completions`) and the `find`, `analyze`, `diagnose`, `inventory`, `stp`, `radio`, `ports`, `controller`, `backup`, `gateway`, `vlan-traffic` and `routeros` groups, 101 commands in all.
 
 **Key objects.**
 
@@ -957,6 +958,7 @@ Analysis modules expose focused `async` functions or pure data helpers. Controll
 | `counter_history.py` | `append_history`, `read_port_history`, `summarise_port_history` | Capped JSON Lines history of switch port counters under the XDG state root (`analyze link-errors --record`; §20.4) |
 | `device_freshness.py` | `check_device_freshness`, `summarise_freshness` | Whether the controller serves live telemetry or a stale snapshot: a slow two-sample check, and a single-read summary for `diagnose all` |
 | `foreign_bridges.py` | `detect_foreign_bridges` | Wired third-party bridges inside the UniFi layer-2 domain |
+| `third_party_switch.py` | `audit_third_party_switch` | Every UniFi port facing one third-party switch (a MikroTik CRS): speed vs media, profile, native and tagged networks, the switch's port names from LLDP, stale client placements; multi-homing, native-VLAN mismatch and below-media links flagged (`analyze third-party-switch`) |
 | `link_settings.py` | `port_override`, `effective_profile_id`, `effective_port_settings` | The one place that decides a port's effective profile and link settings (the override over the port table over the profile), shared by the port diagnostics and the profile analyses ([issue 026](../issues/026-profile-precedence-outside-port-diagnostics.md)) |
 | `link_speed_audit.py` | `audit_link_speeds`, `collect_link_speed_audit` | Fleet-wide ports below their capability, forced-speed traps and half duplex (`analyze link-speeds`) |
 | `model_capabilities.py` | `classify_model` | Capability classes for UniFi switch and gateway models, used by the STP optimiser |
@@ -1257,7 +1259,7 @@ classDiagram
 
 **Lazy loading.** `ToolProxy._load_implementation()` calls `importlib.import_module` and `getattr` on first `execute()` call, not at startup. `ToolRegistry.execute(name, params)` is the registry's own refuse-mutation choke point over the proxies; the MCP server runs tools through `ToolCatalog` and `ToolRunner` instead (§17.4), which import each handler the same lazy way.
 
-**Manifest files.** Seven YAML files under `mcp/manifests/`: `analysis.yaml` (57 tools), `connectivity.yaml` (4), `diagnostics.yaml` (12), `discovery.yaml` (5), `network.yaml` (6), `observability.yaml` (7), `protect.yaml` (5). Each declares a `category` and a `tools` mapping of name to `{module, handler, title, description, priority, tags, parameters, credentials, mutates, pipeline, writes_local, idempotent, open_world, mcp, aliases}`; the [MCP server guide](../mcp-server/MCP_SERVER_GUIDE.md#adding-a-tool) lists each key's default.
+**Manifest files.** Eight YAML files under `mcp/manifests/`: `analysis.yaml` (58 tools), `connectivity.yaml` (4), `diagnostics.yaml` (12), `discovery.yaml` (5), `network.yaml` (6), `observability.yaml` (7), `protect.yaml` (5). Each declares a `category` and a `tools` mapping of name to `{module, handler, title, description, priority, tags, parameters, credentials, mutates, pipeline, writes_local, idempotent, open_world, mcp, aliases}`; the [MCP server guide](../mcp-server/MCP_SERVER_GUIDE.md#adding-a-tool) lists each key's default.
 
 ---
 
@@ -1609,8 +1611,8 @@ sequenceDiagram
 | Runner | `mcp/runner.py` | Validates, gates, runs, masks and packages every call on either surface |
 | Config | `mcp/config.py` | Config discovery, credential families, `UNIFI_MCP_*` settings |
 | Manifests | `mcp/manifests/*.yaml` | Declarative tool name -> module/handler metadata |
-| Wrappers | `mcp/tools/network.py`, `mcp/tools/protect.py` | Open one guarded Network API or Protect client per call |
-| Domain tools | `analysis/*`, `diagnostics/*`, `discovery/*`, `connectivity/*`, `network/*`, `protect/*` | Implement operational behavior |
+| Wrappers | `mcp/tools/network.py`, `mcp/tools/protect.py`, `mcp/tools/routeros.py` | Open one guarded Network API, Protect or RouterOS client per call |
+| Domain tools | `analysis/*`, `diagnostics/*`, `discovery/*`, `connectivity/*`, `network/*`, `protect/*`, `routeros/*` | Implement operational behavior |
 
 **Dependency rule.** MCP metadata points inward to existing domain functions; domain modules do not depend on MCP. That keeps tools usable from tests, CLIs, and future interfaces without carrying FastMCP concerns into business logic.
 

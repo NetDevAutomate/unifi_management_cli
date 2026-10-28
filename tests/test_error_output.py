@@ -43,6 +43,7 @@ APPS = {
     'backup_app': typer_cli.backup_app,
     'gateway_app': typer_cli.gateway_app,
     'vlan_traffic_app': typer_cli.vlan_traffic_app,
+    'routeros_app': typer_cli.routeros_app,
     'inventory_app': inventory_cli.inventory_app,
 }
 

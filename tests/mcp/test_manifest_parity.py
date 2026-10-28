@@ -245,6 +245,9 @@ GATE_ENV = {
     'PROTECT_HOST': '192.0.2.2',
     'PROTECT_USERNAME': 'viewer',
     'PROTECT_PASSWORD': 'FAKE-PARITY-PROTECT-PASS',  # pragma: allowlist secret
+    'ROUTEROS_URL': 'https://192.0.2.3',
+    'ROUTEROS_USERNAME': 'reader',
+    'ROUTEROS_PASSWORD': 'FAKE-PARITY-ROUTEROS-PASS',  # pragma: allowlist secret
 }
 MINIMAL = {'string': 'x', 'integer': 1, 'number': 1, 'boolean': False, 'array': [], 'object': {}}
 

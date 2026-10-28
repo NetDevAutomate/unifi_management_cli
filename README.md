@@ -15,7 +15,7 @@ What it is good at:
   priority placement, single-uplink switches, DHCP pool use.
 - **Port names from LLDP**: preview the names a switch's ports should carry, then write them
   only when you say so.
-- **An MCP server** with 82 read-only tools, so Claude, Codex or any MCP client can answer
+- **An MCP server** with 85 read-only tools, so Claude, Codex or any MCP client can answer
   "why is my phone slow?" against your own controller.
 
 ## Safety model
@@ -114,12 +114,12 @@ else `$XDG_CONFIG_HOME/unifi_management_cli/{prod,default}.env` (an absolute
 legacy `~/.config/unifi_network_mapper/prod.env` with a warning. The CLI alone still reads
 `./.env` last, with a deprecation warning; that fallback is removed in 0.4.0. When none
 exists it lists every path it tried. [`.env.example`](.env.example)
-documents every key, including the optional gateway SSH, Network Integration API and Protect
-settings.
+documents every key, including the optional gateway SSH, Network Integration API, Protect
+and RouterOS settings.
 
 ## What you can do
 
-98 commands in 17 groups; `unifi-mapper --help` lists them and
+101 commands in 18 groups; `unifi-mapper --help` lists them and
 [docs/reference/cli.md](docs/reference/cli.md) has an example for each. The ones people
 reach for first:
 
@@ -136,6 +136,7 @@ reach for first:
 | Per-VLAN traffic over time (SSH) | `vlan-traffic sample` then `vlan-traffic report` | no (local store) |
 | Config objects and recent changes | `controller config wlanconf`, `controller config-changes` | no |
 | Check a downloaded backup offline | `backup verify site.unf` | no |
+| UniFi ports facing a MikroTik switch, and the switch's own view | `analyze third-party-switch "mikrotik"`, `routeros overview`, `routeros verify FILE` | no |
 
 ```bash
 unifi-mapper analyze link-speeds
@@ -167,12 +168,12 @@ reads, and the port-naming write is opt-in.
 
 ## MCP server
 
-`unifi-mcp` serves the tool catalog over stdio. The catalog holds 96 entries in 7 categories:
-82 are read-only tools a client can call, 11 are pipeline steps that pass in-process objects
+`unifi-mcp` serves the tool catalog over stdio. The catalog holds 99 entries in 8 categories:
+85 are read-only tools a client can call, 11 are pipeline steps that pass in-process objects
 between those tools, and 3 are the CLI's write operations, which the server refuses to run. By
 default a client sees 4 discovery meta-tools (`search_tools`, `get_tool_info`,
 `list_categories`, `execute_tool`); with `UNIFI_MCP_TOOL_SURFACE=direct` it sees those 4 plus
-the 82 tools, 86 in all. It reads the same config file. Results flow to the AI host you connect
+the 85 tools, 89 in all. It reads the same config file. Results flow to the AI host you connect
 it to, so the same "reports are sensitive" rule applies. Every read-only CLI command has an MCP
 tool or a recorded reason (the SSH probes and the long-running AP sampler are CLI-only by
 decision); a test enforces it, so the two surfaces cannot drift apart silently.

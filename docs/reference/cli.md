@@ -397,6 +397,25 @@ unifi-mapper analyze power-budget --warn-pct 80
 unifi-mapper analyze uplink-redundancy
 unifi-mapper analyze client-density
 unifi-mapper analyze dhcp-pools
+
+# The UniFi ports facing a third-party switch (by MAC, alias, vendor or LLDP name), and what
+# each hands it; then the switch's own view over RouterOS REST (ROUTEROS_* in the env file)
+unifi-mapper analyze third-party-switch "mikrotik"
+unifi-mapper routeros overview
+unifi-mapper routeros verify ~/.config/unifi_management_cli/crs-links.yaml
+```
+
+The expectations file is a list, one entry per RouterOS port; every field but `interface`
+is optional and only declared fields are checked (`routeros verify` exits 1 on any failure):
+
+```yaml
+- {interface: ether1, description: uplink to the office, rate_mbps: 10000, pvid: 1,
+   tagged_vlans: [255], peer_name_contains: Flex XG}
+- {interface: ether2, description: NAS eth0, rate_mbps: 10000, pvid: 1,
+   untagged_vlans: [1], hosts_include: ['02:00:bb:00:00:01']}
+- {interface: ether3, description: NAS eth1, rate_mbps: 10000, pvid: 255,
+   untagged_vlans: [255], hosts_include: ['02:00:bb:00:00:02']}
+- {interface: ether5, description: management, rate_mbps: 1000}
 ```
 
 ## Analysis Tools
@@ -528,6 +547,7 @@ Every command on the `unifi-mapper` entry point. All are read-only unless noted.
 | `analyze link-speeds` | Fleet-wide ports below their capability, forced-speed traps and half duplex (exit 2 on HIGH) |
 | `analyze port-profile-usage` | Where each port profile is used; forced-speed, shadowing, dangling, duplicate and unused profiles |
 | `analyze traffic-matrix` | Top flows and top talkers |
+| `analyze third-party-switch` | Every UniFi port facing one third-party switch (a MikroTik CRS): speed vs media, profile, native and tagged VLANs, LLDP port names; dual-homing, native-VLAN mismatch and below-media links flagged |
 | `analyze roaming` | Sticky clients and frequent roamers |
 | `analyze config-drift` | Full device config snapshot and diff |
 | `analyze neighbours` | Passive neighbour AP detection and trend |
@@ -585,6 +605,8 @@ Every command on the `unifi-mapper` entry point. All are read-only unless noted.
 | `controller config` | The controller's raw config objects of one kind, secrets removed |
 | `controller config-changes` | Config objects created in the last N hours, newest first |
 | `controller events` | Site-wide events, alarms and system-log entries from the last N hours |
+| `routeros overview` | A MikroTik RouterOS switch over its REST API: identity, bridges (protocol-mode, vlan-filtering), one row per port with link, negotiated rate, STP role, VLANs, learned hosts and LLDP peer (`ROUTEROS_*` in the env file; GET and one-shot monitor only) |
+| `routeros verify` | Check the switch's ports against a JSON/YAML list of expectations (rate, peer, pvid, VLANs, STP role, hosts); exit 1 on any failure |
 
 Run any command with `--help` for its options.
 

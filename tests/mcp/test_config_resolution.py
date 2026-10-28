@@ -28,6 +28,7 @@ from unifi_mapper.mcp.config import (
 )
 from unifi_mapper.network.config import NetworkConfig
 from unifi_mapper.protect.config import ProtectConfig
+from unifi_mapper.routeros.config import RouterOSConfig
 
 
 SRC = Path(__file__).resolve().parents[2] / 'src' / 'unifi_mapper'
@@ -37,6 +38,7 @@ LAB = 'https://lab.example.test'
 PROD = 'https://192.0.2.1'
 EXPORTED_TOKEN = 'exported'  # pragma: allowlist secret
 LAB_TOKEN = 'lab-token'  # pragma: allowlist secret
+ROS_PW = 'FAKE-ROUTEROS-PW-MUST-NOT-APPEAR'  # pragma: allowlist secret
 
 PROD_FILE = {
     'UNIFI_URL': PROD,
@@ -48,6 +50,9 @@ PROD_FILE = {
     'PROTECT_HOST': '192.0.2.1',
     'PROTECT_USERNAME': 'viewer',
     'PROTECT_PASSWORD': FAKE_PW,
+    'ROUTEROS_URL': 'https://192.0.2.252',
+    'ROUTEROS_USERNAME': 'reader',
+    'ROUTEROS_PASSWORD': ROS_PW,
     'UNIFI_TIMEOUT': '45',
 }
 
@@ -194,9 +199,10 @@ def test_status_json_has_key_names_only(tmp_path: Path) -> None:
     path = _write_env(tmp_path / 'explicit.env', PROD_FILE)
     resolved = resolve_mcp_config(path, env={}, home=tmp_path)
     text = repr(resolved.to_json_dict())
-    for value in (FAKE_TOKEN, FAKE_PW, NET_KEY):
+    for value in (FAKE_TOKEN, FAKE_PW, NET_KEY, ROS_PW):
         assert value not in text
     assert 'UNIFI_CONSOLE_API_TOKEN' in text
+    assert 'ROUTEROS_PASSWORD' in text
 
 
 # --- apply_file ------------------------------------------------------------------------
@@ -364,6 +370,11 @@ PROTECT_FULL = {
     'PROTECT_USERNAME': 'viewer',
     'PROTECT_PASSWORD': FAKE_PW,
 }
+ROUTEROS_FULL = {
+    'ROUTEROS_URL': 'https://192.0.2.252',
+    'ROUTEROS_USERNAME': 'reader',
+    'ROUTEROS_PASSWORD': ROS_PW,
+}
 
 
 # Keys a loader resolves later instead of refusing at load time (issue 037: the network site
@@ -376,6 +387,7 @@ DEFERRED_KEYS = {'network_api': {'UNIFI_NETWORK_SITE_ID'}}
     [
         ('network_api', NETWORK_FULL, NetworkConfig.from_env),
         ('protect', PROTECT_FULL, ProtectConfig.from_env),
+        ('routeros', ROUTEROS_FULL, RouterOSConfig.from_env),
     ],
 )
 def test_credential_keys_match_config_loaders(

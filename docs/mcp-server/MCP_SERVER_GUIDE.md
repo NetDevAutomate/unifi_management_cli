@@ -3,7 +3,7 @@
 ## Overview
 
 `unifi-mcp` is a stdio [Model Context Protocol](https://modelcontextprotocol.io/) server over
-the same Python modules the `unifi-mapper` CLI uses. It registers **96 tools** in seven
+the same Python modules the `unifi-mapper` CLI uses. It registers **99 tools** in eight
 categories (see [Tool categories](#tool-categories) and the [tool index](#tool-index)). Every
 tool it will run is read-only against the controller. The three tools that would change it
 are refused over MCP (see [Control boundary](#mcp-control-boundary)); those changes go through
@@ -122,6 +122,7 @@ controllers:
 | `controller` | `UNIFI_URL`/`UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_CONSOLE_API_TOKEN`/`UNIFI_API_TOKEN`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`, `UNIFI_SSH_USERNAME`, `UNIFI_SSH_PASSWORD` | URL or host, plus a token or username and password |
 | `network_api` | `UNIFI_NETWORK_*` | `UNIFI_NETWORK_HOST`, `UNIFI_NETWORK_API_KEY` and `UNIFI_NETWORK_SITE_ID`, each of which the controller family can stand in for (below) |
 | `protect` | `PROTECT_*` | `PROTECT_HOST`, `PROTECT_USERNAME` and `PROTECT_PASSWORD` |
+| `routeros` | `ROUTEROS_*` | `ROUTEROS_URL`, `ROUTEROS_USERNAME` and `ROUTEROS_PASSWORD` |
 
 - `UNIFI_SSH_USERNAME` and `UNIFI_SSH_PASSWORD` travel with the controller family so a file
   stays one site. Over MCP only the [active probes](#active-probes-opt-in) use them, and only
@@ -142,11 +143,17 @@ controllers:
 - For `protect`, use a dedicated local, view-only Protect account, not the console's admin
   login. The five Protect tools haven't been verified against a live console yet
   ([issue 034](../issues/034-protect-has-no-live-account.md)).
+- `routeros` is a MikroTik switch inside the UniFi L2 domain, read over its REST API
+  (RouterOS 7.1+; the `www` or `www-ssl` service must be enabled). `ROUTEROS_URL` is
+  `http://host` or `https://host` (a bare host means `https://`); use a user in the RouterOS
+  `read` group. Optional `ROUTEROS_VERIFY_SSL` (default `false`, RouterOS ships a self-signed
+  certificate) and `ROUTEROS_TIMEOUT` (seconds, default 10). The two tools
+  (`get_routeros_overview`, `check_routeros_links`) send `GET` and one-shot `monitor` only.
 
 - A family with **any** key in the client's environment belongs to the environment and is
   never topped up from the file (a partial export stays not-ready and `--check` says so).
 - An auto-discovered file (steps 3–5) is applied only if every host the client exported
-  (`UNIFI_URL`/`UNIFI_HOST`, `UNIFI_NETWORK_HOST`, `PROTECT_HOST`) matches the same host in the
+  (`UNIFI_URL`/`UNIFI_HOST`, `UNIFI_NETWORK_HOST`, `PROTECT_HOST`, `ROUTEROS_URL`) matches the same host in the
   file. Otherwise the file isn't applied at all, `--check` shows a `skipped_reason`, and the
   fix is to set `UNIFI_CONFIG` to the file for that site.
 - An explicit file (`--config`, `UNIFI_CONFIG`) is applied per family regardless of host.
@@ -310,7 +317,7 @@ the private `_get_versions_from_api`. No tool uses either.
 | Surface | `tools/list` shows | Size (measured at this commit) |
 | --- | --- | --- |
 | `discovery` (default) | the four meta-tools: `search_tools`, `list_categories`, `get_tool_info`, `execute_tool` | 4 tools, about 6.4k characters |
-| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 86 tools (4 + 82), about 215k characters |
+| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 89 tools (4 + 85), about 215k characters |
 
 On either surface every catalog tool runs through the same `ToolRunner`, so arguments are
 validated, credentials gated, results masked and errors coded identically. The 11 pipeline
@@ -319,7 +326,7 @@ are reachable only through `execute_tool`; the 3 mutating tools are never listed
 `--check` prints `listed_tools` for both surfaces.
 
 Use `direct` with hosts that defer tool schemas (kiro-cli, Claude Code tool search): the
-host keeps the 86 schemas out of context until needed and the model calls tools by name. Use
+host keeps the 89 schemas out of context until needed and the model calls tools by name. Use
 `discovery` with hosts that load every schema up front (Codex): the model searches, reads one
 schema with `get_tool_info`, then calls `execute_tool`.
 
@@ -356,20 +363,21 @@ tools that compute from their input, and for `get_wan_speedtest_history` and
 
 ## Tool Categories
 
-Counted from `ToolRegistry()` at this commit (96 tools):
+Counted from `ToolRegistry()` at this commit (99 tools):
 
 | Category | Tools | Covers |
 | --- | ---: | --- |
-| analysis | 57 | IP conflicts, storms, MAC table, VLAN diagnostics and coverage, STP topology, priority audit, guard, path costs, drift, preflight and snapshots, link quality and link-speed audit, port-profile usage and validation, MTU, QoS, SFP, LAG, PoE and power budgets, uplink redundancy and transparency, client density, DHCP pools, device freshness, capacity, firmware and firmware drift, the device inventory, port-naming capabilities, Wi-Fi radio, neighbouring APs and their baseline, traffic matrix, per-VLAN traffic reports and store coverage, foreign bridges, 10G readiness, and the config-drift, link-error and roaming baseline comparisons |
+| analysis | 58 | IP conflicts, storms, MAC table, VLAN diagnostics and coverage, STP topology, priority audit, guard, path costs, drift, preflight and snapshots, link quality and link-speed audit, port-profile usage and validation, MTU, QoS, SFP, LAG, PoE and power budgets, uplink redundancy and transparency, client density, DHCP pools, device freshness, capacity, firmware and firmware drift, the device inventory, port-naming capabilities, Wi-Fi radio, neighbouring APs and their baseline, traffic matrix, per-VLAN traffic reports and store coverage, foreign bridges, 10G readiness, and the config-drift, link-error and roaming baseline comparisons |
 | connectivity | 4 | Firewall check, path analysis, traceroute, inter-VLAN routing |
 | diagnostics | 12 | Health, the all-diagnostics summary, performance, security, connectivity, single-port inspection, all-ports view, port-profile diff, port evidence bundle, WAN health, the recorded speedtest history and offline backup verification |
 | discovery | 5 | Find device, IP or MAC; client trace; client history |
 | network | 6 | Firewall zones and policies, ACLs, DNS policies, clients, networks (Network Integration API, `network_api` family) |
 | observability | 7 | Event, alarm, system-log and admin-audit history; port counter rates and history; site-wide recent events; one device's stats, AP retry rates, raw config objects and the config-change timeline |
 | protect | 5 | Cameras, NVR, sensors, lights, doorbells (`protect` family) |
+| routeros | 2 | A MikroTik RouterOS switch inside the UniFi L2 domain: per-port link, negotiated rate, bridge VLANs, RSTP role, learned hosts and LLDP neighbour over its REST API, and a check of declared link expectations (`routeros` family) |
 
-Of the 96: 3 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
-`restore_radio_config`) and 11 are pipeline tools, leaving 82 on the direct surface.
+Of the 99: 3 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
+`restore_radio_config`) and 11 are pipeline tools, leaving 85 on the direct surface.
 
 Some tools overlap on purpose, and their descriptions say which to use. `get_device_stats`
 repeats the CPU, memory, load and uptime that `find_device` reports, and one AP's share of
@@ -679,14 +687,14 @@ The design rationale and the decisions still open are in the
 
 ## Tool Index
 
-All 96 registered tools by category, generated from `ToolRegistry()`. **Family** is
+All 99 registered tools by category, generated from `ToolRegistry()`. **Family** is
 the credential family a tool needs (`none`: it computes from its input). **Marks**:
 *mutating* tools are never listed or run over MCP; *pipeline* tools are reachable only
 through `execute_tool`; *writes a local file* drops `readOnlyHint`. Every tool that is
 neither mutating nor a pipeline tool is listed on the direct surface,
 `snapshot_radio_config` (which writes a local file) included.
 
-### analysis (57)
+### analysis (58)
 
 | Tool | Family | Marks | Description |
 | --- | --- | --- | --- |
@@ -705,6 +713,7 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 | `audit_stp_guard_recommendations` | `none` | pipeline | Audit Root Guard candidates and STP topology-change counters |
 | `audit_stp_path_costs` | `controller` | pipeline | Audit STP path costs for IEEE long-path-cost consistency |
 | `audit_stp_priorities` | `controller` |  | One-shot STP priority audit for the whole fleet, or narrowed to one switch: each switch's current, recommended and delta bridge priority and tier, a warning when switches tie at the lowest priority unless every one is core-class (the root would be decided by MAC), and the gateway under skipped (its bridge runs with STP disabled). Tiers always come from the whole fleet; narrowed to one switch, compliant and summary describe that switch and fleet_compliant and fleet_summary the fleet. Remediation names the CLI commands (stp optimize --plan, then stp apply --plan, which previews unless --no-dry-run); STP writes never run over MCP. Read-only. |
+| `audit_third_party_switch` | `controller` |  | Every UniFi port that faces one third-party switch (a MikroTik CRS, say), located by MAC, controller alias, hostname, vendor or LLDP system name. Per live port: speed, media, autoneg, forced profile speed, STP state, the switch's own port name from LLDP, the profile, the native network and the tagged networks it hands the switch. Down ports that remember the switch are history (remembered_on); clients the controller still places on them are stale_placements. Lists the clients attributed to the switch and flags MULTI_HOMED (confirm RSTP on the switch), NATIVE_VLAN_MISMATCH between its uplinks and LINKED_BELOW_MEDIA (a 10GE port at 1G/2.5G/5G). The UniFi half of a link verification whose far side is get_routeros_overview. Read-only. |
 | `audit_uplink_transparency` | `controller` |  | Detect switches whose elected uplink port cannot carry tagged VLANs (for example a switch that re-homed onto an access port with tagged_vlan_mgmt=block_all), which silently severs every tagged VLAN behind it while untagged traffic keeps working |
 | `audit_vlan_coverage` | `controller` |  | Check required VLAN coverage on trunk and planned uplink ports |
 | `calculate_optimal_priorities` | `controller` | pipeline | Calculate optimal bridge priorities based on network hierarchy |
@@ -713,7 +722,7 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 | `check_poe_budget` | `controller` |  | PoE OUTPUT budget per switch - watts drawn by powered devices against the switch's PoE budget, headroom and high-draw ports (over 5 W). WARNING at 80%, CRITICAL at 90%. Distinct from audit_power_budget, which audits the switch's own input power. Read-only. |
 | `check_uplink_redundancy` | `controller` |  | Count the uplink ports of every switch with their speed and state, and flag switches with a single uplink (a single point of failure) or none. Read-only. |
 | `create_stp_change_plan` | `none` | pipeline | Create convergence-aware STP priority change plan with rollback bundle |
-| `detect_foreign_bridges` | `controller` |  | Detect wired third-party (foreign) bridges inside the UniFi L2 domain - consumer mesh units and unmanaged switches that forward frames but do not participate in RSTP. Flags CRITICAL when one bridge touches two switch ports (an L2 loop spanning tree cannot break) or sits on a trunk profile (exports every VLAN to its fabric). |
+| `detect_foreign_bridges` | `controller` |  | Detect wired third-party (foreign) bridges inside the UniFi L2 domain - consumer mesh units and unmanaged switches that forward frames but do not participate in RSTP. Flags CRITICAL when one bridge touches two LIVE switch ports (an L2 loop spanning tree cannot break unless the bridge itself runs RSTP) or sits on a trunk profile (exports every VLAN to its fabric). Down ports that merely remember a bridge as their last connection are listed as remembered_on and never counted. |
 | `detect_ip_conflicts` | `controller` |  | Find IP address conflicts between devices on the network |
 | `detect_storms` | `controller` |  | Detect broadcast and multicast storms on network segments |
 | `detect_stp_config_drift` | `none` | pipeline | Compare live STP topology against desired intent mapping |
@@ -816,3 +825,10 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 | `get_lights` | `protect` |  | List smart lights and floodlights |
 | `get_nvr_info` | `protect` |  | Get NVR (Network Video Recorder) information and status |
 | `get_sensors` | `protect` |  | List door/window sensors and their status |
+
+### routeros (2)
+
+| Tool | Family | Marks | Description |
+| --- | --- | --- | --- |
+| `check_routeros_links` | `routeros` |  | Check a RouterOS switch's ports against declared expectations (running, rate_mbps, peer_mac, peer_name_contains, pvid, tagged_vlans, untagged_vlans, stp_role, bridge, hosts_include) and report pass/fail per port with the observed value beside the expected one. A check the device could not answer is passed=null and fails the verdict. The far-side half of a link verification whose UniFi half is audit_third_party_switch. Read-only. |
+| `get_routeros_overview` | `routeros` |  | Read a MikroTik RouterOS switch over its REST API: identity, one view per ethernet port (link, negotiated rate from ethernet monitor, configured autoneg/speed, link-downs, bridge, pvid, RSTP role, tagged/untagged VLANs, MACs learned on the port, LLDP/CDP neighbour, IP addresses), bridges with protocol-mode and vlan-filtering, bridge VLAN rows and neighbours. The far side of a UniFi third-party uplink, which the controller cannot see. GET and one-shot monitor only; request_audit lists every request. Read-only. |

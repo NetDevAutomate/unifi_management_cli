@@ -18,6 +18,7 @@ from unifi_mapper.mcp.registry import ToolRegistry
 SECRET_TOKEN = 'FAKE-CONSOLE-TOKEN-0123456789'  # pragma: allowlist secret
 SECRET_API_KEY = 'FAKE-NETWORK-KEY-abcdefgh'  # pragma: allowlist secret
 SECRET_PASSWORD = 'FAKE-PROTECT-PASSWORD-xyz'  # pragma: allowlist secret
+SECRET_ROUTEROS = 'FAKE-ROUTEROS-PASSWORD-qrs'  # pragma: allowlist secret
 AUTHKEY = 'FAKE-AUTHKEY-deadbeef'  # pragma: allowlist secret
 PRINTED = 'handler output that must not reach the protocol stream'
 
@@ -102,7 +103,9 @@ def returns_untyped():  # noqa: ANN201 - deliberately unannotated: no outputSche
 def returns_env_secrets() -> dict[str, Any]:
     """Return env-style secret values embedded in free text."""
     return {
-        'summary': f'used {SECRET_TOKEN} and {SECRET_API_KEY} and {SECRET_PASSWORD}',
+        'summary': (
+            f'used {SECRET_TOKEN} and {SECRET_API_KEY} and {SECRET_PASSWORD} and {SECRET_ROUTEROS}'
+        ),
         'flag': 'true',
     }
 

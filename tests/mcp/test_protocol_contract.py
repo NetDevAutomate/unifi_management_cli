@@ -292,7 +292,7 @@ async def test_resources_are_listed_and_readable(registry) -> None:
     assert 'fake' in catalog_json['categories']
     status_json = json.loads(status.contents[0].text)  # type: ignore[union-attr]
     assert status_json['source'] == 'none'
-    assert set(status_json['families']) == {'controller', 'network_api', 'protect'}
+    assert set(status_json['families']) == {'controller', 'network_api', 'protect', 'routeros'}
 
 
 async def test_prompts_are_listed(registry) -> None:

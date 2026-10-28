@@ -283,6 +283,10 @@ vlan_traffic_app = typer.Typer(
     help='📊 Per-VLAN traffic: sample the gateway over SSH into a local store, then report',
     pretty_exceptions_show_locals=False,
 )
+routeros_app = typer.Typer(
+    help='🧲 Read-only views of a MikroTik RouterOS switch inside the UniFi L2 domain (REST)',
+    pretty_exceptions_show_locals=False,
+)
 
 app.add_typer(find_app, name='find')
 app.add_typer(analyze_app, name='analyze')
@@ -295,6 +299,7 @@ app.add_typer(controller_app, name='controller')
 app.add_typer(backup_app, name='backup')
 app.add_typer(gateway_app, name='gateway')
 app.add_typer(vlan_traffic_app, name='vlan-traffic')
+app.add_typer(routeros_app, name='routeros')
 
 
 def _configured_dir(configured: Optional[str], default_name: str) -> Path:
@@ -1404,6 +1409,110 @@ def analyze_uplink_redundancy(
     else:
         console.print('No switches found.')
     _print_notes(report)
+
+
+@analyze_app.command('third-party-switch')
+def analyze_third_party_switch(
+    identifier: str = typer.Argument(
+        ...,
+        help='Chassis MAC (any notation), controller alias, hostname, vendor or LLDP system name',
+    ),
+    as_json: bool = typer.Option(False, '--json', help='Print JSON instead of tables'),
+):
+    """🧲 Every UniFi port facing one third-party switch (a MikroTik CRS), and what it hands it.
+
+    Per live port: speed vs media, autoneg and forced profile speed, STP state, the switch's
+    own port name from LLDP, the profile, native network and tagged networks. Down ports that
+    only remember the switch are history; clients the controller still places on them are
+    stale. Flags dual-homing (confirm RSTP on the switch: `routeros overview`), a native-VLAN
+    mismatch between its uplinks and a 10GE port linked below 10G. Read-only.
+    """
+    from .analysis.third_party_switch import audit_third_party_switch
+
+    report = _run_analysis(lambda: audit_third_party_switch(identifier))
+    if as_json:
+        _emit_json(report.model_dump(mode='json'))
+        return
+    if not report.resolved:
+        for finding in report.findings:
+            console.print(f'[yellow]⚠ {escape(finding.message)}[/yellow]')
+            console.print(f'  → {escape(finding.recommendation)}')
+        for candidate in report.candidates:
+            console.print(f'  candidate: {escape(str(candidate))}')
+        raise typer.Exit(code=1)
+    console.print(
+        f'🧲 [bold]{escape(", ".join(report.names) or report.chassis_mac or identifier)}[/bold]  '
+        f'chassis [cyan]{escape(report.chassis_mac or "?")}[/cyan]  '
+        f'members {escape(", ".join(report.member_macs))}  '
+        f'{escape(report.oui or "")} {escape(", ".join(report.ips))}'
+    )
+    table = Table(title='Live UniFi ports facing the switch', show_header=True)
+    table.add_column('Switch / port', style='cyan')
+    table.add_column('Remote port')
+    table.add_column('Link')
+    table.add_column('Autoneg')
+    table.add_column('STP')
+    table.add_column('Profile')
+    table.add_column('Native')
+    table.add_column('Tagged')
+    table.add_column('Errors rx/tx/down')
+    for p in report.facing_ports:
+        speed = f'{p.speed_mbps} Mbps' if p.speed_mbps else 'down'
+        if p.media_speed_mbps and p.speed_mbps and p.speed_mbps < p.media_speed_mbps:
+            speed = f'[yellow]{speed} on {p.media}[/yellow]'
+        else:
+            speed = f'[green]{speed}[/green] {escape(p.media or "")}'
+        autoneg = 'auto' if p.autoneg else f'forced {p.forced_speed_mbps or "?"}'
+        native = (
+            f'{p.native_network.name} (VLAN {p.native_network.vlan})'
+            if p.native_network and p.native_network.vlan is not None
+            else f'{p.native_network.name} (untagged)'
+            if p.native_network
+            else '—'
+        )
+        tagged = (
+            'all'
+            if p.carries_all_tagged
+            else ', '.join(f'{n.name}:{n.vlan}' for n in p.tagged_networks) or '—'
+        )
+        table.add_row(
+            escape(f'{p.switch} p{p.port_idx}'),
+            escape(p.remote_port_id or f'({p.evidence})'),
+            speed,
+            escape(autoneg),
+            escape(p.stp_state or '—'),
+            escape(p.profile_name or '—'),
+            escape(native),
+            escape(tagged),
+            f'{p.rx_errors}/{p.tx_errors}/{p.link_down_count}',
+        )
+    console.print(table)
+    if report.remembered_on:
+        console.print(
+            'Remembered on (down, history only): '
+            + escape(', '.join(f'{s} p{i}' for s, i in report.remembered_on))
+        )
+    if report.clients_behind:
+        behind = Table(title='Clients the controller places behind the switch', show_header=True)
+        behind.add_column('MAC', style='cyan')
+        behind.add_column('Name')
+        behind.add_column('IP')
+        behind.add_column('Network / VLAN')
+        behind.add_column('Rate')
+        for c in report.clients_behind:
+            behind.add_row(
+                c.mac,
+                escape(c.name or '—'),
+                escape(c.ip or '—'),
+                escape(f'{c.network or "?"} / {c.vlan if c.vlan is not None else "untagged"}'),
+                f'{c.wired_rate_mbps} Mbps' if c.wired_rate_mbps else '—',
+            )
+        console.print(behind)
+    for finding in report.findings:
+        console.print(
+            f'{_status_cell(finding.severity)} [{escape(finding.code)}] {escape(finding.message)}'
+        )
+        console.print(f'  → {escape(finding.recommendation)}')
 
 
 @analyze_app.command('client-density')
@@ -6875,6 +6984,124 @@ def vlan_traffic_coverage(
             str(info['gaps_over_5min']),
         )
     console.print(table)
+
+
+# ---------------------------------------------------------------------------
+# routeros: read-only views of a MikroTik switch inside the UniFi L2 domain
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def _routeros_client() -> Iterator[Any]:
+    """Yield a read-only ``RouterOSClient`` from ``ROUTEROS_*`` in the config file.
+
+    Configuration comes from ``--config`` (or the default config path), the same file the
+    controller credentials live in. A missing or malformed ``ROUTEROS_*`` variable exits 2
+    naming the variable (never a value); a device that refuses or cannot be reached exits 1
+    with the reader's redacted message.
+    """
+    from .routeros.client import RouterOSClient, RouterOSError
+    from .routeros.config import RouterOSConfig
+
+    load_env_from_config(str(state.config_path or get_default_config_path()))
+    if not state.debug:
+        setup_logging(debug=False)
+    try:
+        config = RouterOSConfig.from_env()
+    except ValueError as e:
+        _fail(e, code=2)
+    try:
+        with RouterOSClient(config) as client:
+            yield client
+    except RouterOSError as e:
+        _fail(f'{e.code}: {e.message}')
+
+
+@routeros_app.command('overview')
+def routeros_overview(
+    as_json: bool = typer.Option(False, '--json', help='Print the overview as JSON'),
+):
+    """🧲 Identity, bridges and one row per port: link, rate, STP role, VLANs, hosts, LLDP peer.
+
+    Reads the RouterOS REST API with GET and one-shot `monitor` only (the request list is
+    in the JSON as request_audit). The far side of a UniFi third-party uplink: what the
+    controller cannot see. Pair with `analyze third-party-switch`. Read-only.
+    """
+    from .routeros.collect import collect_overview
+    from .routeros.render import render_overview
+
+    with _offline_errors(), _routeros_client() as client:
+        overview = collect_overview(client)
+    if as_json:
+        _emit_json(overview.to_json_dict())
+    else:
+        render_overview(console, overview)
+
+
+@routeros_app.command('verify')
+def routeros_verify(
+    expectations: Path = typer.Argument(
+        ...,
+        help=(
+            'JSON or YAML file: a list of {interface, description?, running?, rate_mbps?, '
+            'peer_mac?, peer_name_contains?, pvid?, tagged_vlans?, untagged_vlans?, stp_role?, '
+            'bridge?, hosts_include?}'
+        ),
+    ),
+    as_json: bool = typer.Option(False, '--json', help='Print the verdicts as JSON'),
+):
+    """✅ Check the switch's ports against a declared expectations file; exit 1 on any failure.
+
+    Every declared field is compared with the live link view and the observed value is
+    printed beside the expected one. A check the device cannot answer yet (no neighbour,
+    a table that failed) is `unknown` and fails the verdict. Read-only.
+    """
+    from .routeros.collect import collect_overview
+    from .routeros.render import render_verification
+    from .routeros.verify import LinkExpectation, verify_links
+
+    path = _file_option(expectations, 'EXPECTATIONS')
+    assert path is not None  # a required argument
+    declared = _load_expectations(path)
+    with _offline_errors():
+        parsed = [LinkExpectation.model_validate(item) for item in declared]
+    with _offline_errors(), _routeros_client() as client:
+        overview = collect_overview(client)
+    result = verify_links(overview, parsed)
+    if as_json:
+        _emit_json(
+            {
+                'result': result.model_dump(mode='json'),
+                'links': [
+                    v.model_dump(mode='json')
+                    for v in overview.interfaces
+                    if any(v.name == e.interface for e in parsed)
+                ],
+                'errors': [e.model_dump(mode='json') for e in overview.errors],
+            }
+        )
+    else:
+        render_verification(console, result)
+    if not result.passed:
+        raise typer.Exit(code=1)
+
+
+def _load_expectations(path: Path) -> list[dict[str, Any]]:
+    """Read a JSON or YAML list of expectation objects; exit 2 when the shape is wrong."""
+    import yaml
+
+    try:
+        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except (OSError, yaml.YAMLError) as e:
+        _fail(f'could not read {path}: {e}', code=2)
+    if isinstance(data, dict) and isinstance(data.get('expectations'), list):
+        data = data['expectations']
+    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+        _fail(
+            f'{path} must hold a list of expectation objects (or {{expectations: [...]}})',
+            code=2,
+        )
+    return data
 
 
 if __name__ == '__main__':

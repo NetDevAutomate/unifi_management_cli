@@ -198,7 +198,7 @@ def redact_traceback(error: BaseException, *, secret_values: frozenset[str] = fr
 # --- MCP masking (added for the MCP server; nothing above changes) ---------------------
 
 MIN_SECRET_VALUE_LENGTH = 8
-_SECRET_ENV_PREFIXES = ('UNIFI_', 'PROTECT_')
+_SECRET_ENV_PREFIXES = ('UNIFI_', 'PROTECT_', 'ROUTEROS_')
 
 
 def _replace_values(text: str, ordered: tuple[str, ...]) -> str:
@@ -279,10 +279,10 @@ def mask_secret_values(text: str, secret_values: frozenset[str], limit: int = 50
 def mcp_secret_values(env: Mapping[str, str]) -> frozenset[str]:
     """Return the values to mask by value: credential keys only, length >= 8.
 
-    Drawn from every ``UNIFI_*`` / ``PROTECT_*`` key that :func:`is_secret_key` accepts.
-    That covers every credential-family key (controller, ``UNIFI_NETWORK_*``,
-    ``PROTECT_*``) and never an unrelated variable, so a host's ``FOO_TOKEN=true`` can't
-    turn every ``true`` in a result into a mask.
+    Drawn from every ``UNIFI_*`` / ``PROTECT_*`` / ``ROUTEROS_*`` key that
+    :func:`is_secret_key` accepts. That covers every credential-family key (controller,
+    ``UNIFI_NETWORK_*``, ``PROTECT_*``, ``ROUTEROS_*``) and never an unrelated variable, so
+    a host's ``FOO_TOKEN=true`` can't turn every ``true`` in a result into a mask.
 
     Args:
         env: The environment, e.g. ``os.environ``.

@@ -1,0 +1,48 @@
+category: routeros
+description: Read-only views of a MikroTik RouterOS switch inside the UniFi L2 domain (REST API)
+
+tools:
+  get_routeros_overview:
+    module: unifi_mapper.mcp.tools.routeros
+    handler: get_routeros_overview
+    title: Get RouterOS Overview
+    cli: routeros overview
+    credentials: routeros
+    description: >-
+      Read a MikroTik RouterOS switch over its REST API: identity, one view per ethernet
+      port (link, negotiated rate from ethernet monitor, configured autoneg/speed,
+      link-downs, bridge, pvid, RSTP role, tagged/untagged VLANs, MACs learned on the port,
+      LLDP/CDP neighbour, IP addresses), bridges with protocol-mode and vlan-filtering,
+      bridge VLAN rows and neighbours. The far side of a UniFi third-party uplink, which the
+      controller cannot see. GET and one-shot monitor only; request_audit lists every
+      request. Read-only.
+    priority: P1
+    tags: [routeros, mikrotik, third-party, bridge, vlan, rstp, lldp, 10g, read-only]
+
+  check_routeros_links:
+    module: unifi_mapper.mcp.tools.routeros
+    handler: check_routeros_links
+    title: Check RouterOS Links
+    cli: routeros verify
+    credentials: routeros
+    description: >-
+      Check a RouterOS switch's ports against declared expectations (running, rate_mbps,
+      peer_mac, peer_name_contains, pvid, tagged_vlans, untagged_vlans, stp_role, bridge,
+      hosts_include) and report pass/fail per port with the observed value beside the
+      expected one. A check the device could not answer is passed=null and fails the
+      verdict. The far-side half of a link verification whose UniFi half is
+      audit_third_party_switch. Read-only.
+    priority: P1
+    tags: [routeros, mikrotik, verify, links, vlan, rstp, nas, 10g, read-only]
+    parameters:
+      expectations:
+        type: array
+        required: true
+        items: {type: object}
+        description: >-
+          One object per port: interface (required, e.g. ether2) plus any of description,
+          running, rate_mbps, peer_mac, peer_name_contains, pvid, tagged_vlans,
+          untagged_vlans, stp_role, bridge, hosts_include
+      description:
+        type: string
+        description: Free-text label for this check run, echoed back

@@ -41,7 +41,7 @@ from unifi_mapper.mcp.call_audit import CALL_AUDIT_ENV, CallAuditSetting, parse_
 from unifi_mapper.network.config import resolve_network_env
 
 
-CredentialFamily = Literal['controller', 'network_api', 'protect', 'none']
+CredentialFamily = Literal['controller', 'network_api', 'protect', 'routeros', 'none']
 FamilySource = Literal['environment', 'file', 'none']
 
 CREDENTIAL_KEYS: dict[str, tuple[tuple[str, ...], ...]] = {
@@ -56,6 +56,8 @@ CREDENTIAL_KEYS: dict[str, tuple[tuple[str, ...], ...]] = {
         ('UNIFI_NETWORK_SITE_ID',),
     ),
     'protect': (('PROTECT_HOST',), ('PROTECT_USERNAME',), ('PROTECT_PASSWORD',)),
+    # A MikroTik RouterOS switch inside the UniFi L2 domain (routeros/config.py).
+    'routeros': (('ROUTEROS_URL',), ('ROUTEROS_USERNAME',), ('ROUTEROS_PASSWORD',)),
     'none': (),
 }
 
@@ -80,6 +82,7 @@ FAMILY_KEYS: dict[str, Callable[[str], bool]] = {
     'controller': lambda k: k in CONTROLLER_KEYS,
     'network_api': lambda k: k.startswith('UNIFI_NETWORK_'),  # NetworkConfig prefix
     'protect': lambda k: k.startswith('PROTECT_'),  # ProtectConfig prefix
+    'routeros': lambda k: k.startswith('ROUTEROS_'),  # RouterOSConfig prefix
 }
 # Never family members, never loaded from a file by the MCP resolver: UNIFI_CONFIG, UNIFI_MCP_*.
 # Any other file key (UNIFI_TIMEOUT, UNIFI_OUTPUT_DIR, ...) is a "setting": per-key setdefault.
@@ -90,6 +93,7 @@ _HOST_KEYS: dict[str, tuple[str, ...]] = {
     'controller': ('UNIFI_URL', 'UNIFI_HOST'),
     'network_api': ('UNIFI_NETWORK_HOST',),
     'protect': ('PROTECT_HOST',),
+    'routeros': ('ROUTEROS_URL',),
 }
 _TOKEN_KEYS = ('UNIFI_CONSOLE_API_TOKEN', 'UNIFI_API_TOKEN')
 
@@ -140,12 +144,12 @@ def family_host(family: str, values: Mapping[str, str]) -> str | None:
     """Return the normalised host a mapping names for one credential family.
 
     Args:
-        family: ``controller``, ``network_api`` or ``protect``.
+        family: ``controller``, ``network_api``, ``protect`` or ``routeros``.
         values: An environment or the parsed values of an env file.
 
     Returns:
-        The host from ``UNIFI_URL``/``UNIFI_HOST``, ``UNIFI_NETWORK_HOST`` or
-        ``PROTECT_HOST``, normalised; ``None`` if absent.
+        The host from ``UNIFI_URL``/``UNIFI_HOST``, ``UNIFI_NETWORK_HOST``,
+        ``PROTECT_HOST`` or ``ROUTEROS_URL``, normalised; ``None`` if absent.
     """
     for key in _HOST_KEYS.get(family, ()):
         host = normalise_host(values.get(key))
@@ -246,7 +250,7 @@ def family_status(
     """Return the readiness of one family in ``env`` (key names only).
 
     Args:
-        family: ``controller``, ``network_api`` or ``protect``.
+        family: ``controller``, ``network_api``, ``protect`` or ``routeros``.
         env: The environment the family will be read from.
         source: Where the family's keys came from.
         skipped_reason: Why a file's keys for this family were not applied, if so.
