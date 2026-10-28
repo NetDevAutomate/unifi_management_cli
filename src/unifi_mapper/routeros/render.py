@@ -44,6 +44,16 @@ def render_overview(console: Console, overview: RouterOSOverview) -> None:
         f'RouterOS {escape(identity.version or "?")}  up {escape(identity.uptime or "?")}  '
         f'({escape(overview.host)}, collected {escape(overview.collected_at)})'
     )
+    if overview.transport_security == 'none':
+        console.print(
+            '[yellow]⚠ plain http: the password crossed the network in clear text; '
+            'use https:// (the www-ssl service)[/yellow]'
+        )
+    elif overview.transport_security == 'unverified':
+        console.print(
+            '[yellow]⚠ TLS certificate not verified (ROUTEROS_VERIFY_SSL=false); install a '
+            'trusted certificate and set it to true[/yellow]'
+        )
     for bridge in overview.bridges:
         mode = bridge.protocol_mode or '?'
         style = 'green' if mode in ('rstp', 'mstp', 'stp') else 'yellow'

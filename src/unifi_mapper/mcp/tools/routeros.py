@@ -30,8 +30,9 @@ def _config() -> Any:
             message=str(e),
             error_code=ErrorCodes.CONFIG_INVALID,
             suggestion=(
-                'Set ROUTEROS_URL (https://host or http://host), ROUTEROS_USERNAME and '
-                'ROUTEROS_PASSWORD in the env file; ROUTEROS_TIMEOUT must be a positive number.'
+                'Set ROUTEROS_URL (https://host), ROUTEROS_USERNAME and ROUTEROS_PASSWORD in '
+                'the env file; ROUTEROS_TIMEOUT must be a positive number. An http:// URL '
+                'also needs ROUTEROS_ALLOW_HTTP=true (the password then travels in clear text).'
             ),
         ) from e
 

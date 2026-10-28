@@ -22,7 +22,12 @@ from unifi_mapper.mcp.tools.routeros import check_routeros_links, get_routeros_o
 
 
 def _env(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> None:
-    values = {'ROUTEROS_URL': BASE_URL, 'ROUTEROS_USERNAME': USER, 'ROUTEROS_PASSWORD': PASSWORD}
+    values = {
+        'ROUTEROS_URL': BASE_URL,
+        'ROUTEROS_USERNAME': USER,
+        'ROUTEROS_PASSWORD': PASSWORD,
+        'ROUTEROS_ALLOW_HTTP': 'true',  # the fake device answers on http://
+    }
     values.update(overrides)
     for key, value in values.items():
         monkeypatch.setenv(key, value)
@@ -53,7 +58,22 @@ async def test_overview_returns_the_sanitised_report(monkeypatch: pytest.MonkeyP
     assert out['errors'] == [] and out['schema_version'] == 1
     assert 'GET /rest/interface/bridge/host' in out['request_audit']
     assert all(method in ('GET', 'POST') for method, _ in seen)
+    assert out['transport_security'] == 'none'
     assert PASSWORD not in repr(out)
+
+
+async def test_plain_http_without_the_opt_in_is_config_invalid_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen = _fake_device(monkeypatch)
+    _env(monkeypatch)
+    monkeypatch.delenv('ROUTEROS_ALLOW_HTTP')
+    with pytest.raises(ToolError) as info:
+        await get_routeros_overview()
+    assert seen == [], 'refused before any request carries the password'
+    assert info.value.error_code == ErrorCodes.CONFIG_INVALID
+    assert 'ROUTEROS_ALLOW_HTTP' in info.value.message
+    assert info.value.suggestion and 'ROUTEROS_ALLOW_HTTP' in info.value.suggestion
 
 
 async def test_check_links_reports_verdicts_and_echoes_the_label(

@@ -240,6 +240,13 @@ class RouterOSOverview(DiagnosticModel):
 
     collected_at: str
     host: str
+    transport_security: str = Field(
+        default='verified',
+        description=(
+            'how the credentials travelled: verified TLS, unverified TLS (self-signed '
+            'certificate not checked), or none (plain http, password in clear text)'
+        ),
+    )
     identity: RouterOSIdentity = Field(default_factory=RouterOSIdentity)
     interfaces: list[LinkView] = Field(default_factory=lambda: [])
     bridges: list[BridgeView] = Field(default_factory=lambda: [])
@@ -321,7 +328,11 @@ def collect_overview(
         The overview. Tables that failed are listed in ``errors`` with their section name;
         ``request_audit`` lists every request made.
     """
-    overview = RouterOSOverview(collected_at=local_iso(now), host=client.config.host)
+    overview = RouterOSOverview(
+        collected_at=local_iso(now),
+        host=client.config.host,
+        transport_security=client.config.transport_security,
+    )
 
     identity_row = _first(
         _section(overview, 'system/identity', lambda: client.get('system/identity'))

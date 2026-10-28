@@ -144,10 +144,13 @@ controllers:
   login. The five Protect tools haven't been verified against a live console yet
   ([issue 034](../issues/034-protect-has-no-live-account.md)).
 - `routeros` is a MikroTik switch inside the UniFi L2 domain, read over its REST API
-  (RouterOS 7.1+; the `www` or `www-ssl` service must be enabled). `ROUTEROS_URL` is
-  `http://host` or `https://host` (a bare host means `https://`); use a user in the RouterOS
-  `read` group. Optional `ROUTEROS_VERIFY_SSL` (default `false`, RouterOS ships a self-signed
-  certificate) and `ROUTEROS_TIMEOUT` (seconds, default 10). The two tools
+  (RouterOS 7.1+; enable the `www-ssl` service). `ROUTEROS_URL` is `https://host` (a bare
+  host means `https://`); use a user in the RouterOS `read` group. Optional
+  `ROUTEROS_VERIFY_SSL` (default `false`, RouterOS ships a self-signed certificate),
+  `ROUTEROS_TIMEOUT` (seconds, default 10) and `ROUTEROS_ALLOW_HTTP` (default `false`): an
+  `http://` URL sends the password in clear text on every request, so it is refused with
+  `CONFIG_INVALID` unless `ROUTEROS_ALLOW_HTTP=true`. `get_routeros_overview` reports
+  `transport_security` (`verified`, `unverified` or `none`). The two tools
   (`get_routeros_overview`, `check_routeros_links`) send `GET` and one-shot `monitor` only.
 
 - A family with **any** key in the client's environment belongs to the environment and is

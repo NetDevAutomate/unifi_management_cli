@@ -53,19 +53,58 @@ def _config(base_url: str = BASE_URL, **overrides: object) -> RouterOSConfig:
 
 
 def test_from_env_reads_url_user_password_and_options(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('ROUTEROS_URL', 'http://192.0.2.252')
+    monkeypatch.setenv('ROUTEROS_URL', 'https://192.0.2.252')
     monkeypatch.setenv('ROUTEROS_USERNAME', 'reader')
     monkeypatch.setenv('ROUTEROS_PASSWORD', 'unit-test-reader-value')
     monkeypatch.setenv('ROUTEROS_VERIFY_SSL', 'TRUE')
     monkeypatch.setenv('ROUTEROS_TIMEOUT', '2.5')
     config = RouterOSConfig.from_env()
-    assert config.base_url == 'http://192.0.2.252'
+    assert config.base_url == 'https://192.0.2.252'
     assert config.host == '192.0.2.252'
     assert config.username == 'reader'
     assert config.password.get_secret_value() == 'unit-test-reader-value'
     assert config.verify_ssl is True
     assert config.timeout == 2.5
+    assert config.transport_security == 'verified'
     assert 'unit-test-reader-value' not in repr(config)
+
+
+def test_from_env_refuses_plain_http_without_the_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """HTTP basic auth over plain http sends the password in clear text: opt in to it."""
+    monkeypatch.setenv('ROUTEROS_URL', 'http://192.0.2.252')
+    monkeypatch.setenv('ROUTEROS_USERNAME', 'reader')
+    monkeypatch.setenv('ROUTEROS_PASSWORD', 'unit-test-reader-value')
+    monkeypatch.delenv('ROUTEROS_ALLOW_HTTP', raising=False)
+    with pytest.raises(ValueError, match='ROUTEROS_ALLOW_HTTP') as info:
+        RouterOSConfig.from_env()
+    assert '192.0.2.252' not in str(info.value)  # names the variable, never a value
+    assert 'unit-test-reader-value' not in str(info.value)
+    monkeypatch.setenv('ROUTEROS_ALLOW_HTTP', 'false')
+    with pytest.raises(ValueError, match='ROUTEROS_ALLOW_HTTP'):
+        RouterOSConfig.from_env()
+
+
+def test_from_env_accepts_plain_http_with_the_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('ROUTEROS_URL', 'http://192.0.2.252/rest/')
+    monkeypatch.setenv('ROUTEROS_USERNAME', 'reader')
+    monkeypatch.setenv('ROUTEROS_PASSWORD', 'unit-test-reader-value')
+    monkeypatch.setenv('ROUTEROS_ALLOW_HTTP', 'True')
+    config = RouterOSConfig.from_env()
+    assert config.base_url == 'http://192.0.2.252'
+    assert config.transport_security == 'none'
+
+
+@pytest.mark.parametrize(
+    ('base_url', 'verify_ssl', 'expected'),
+    [
+        ('https://192.0.2.252', True, 'verified'),
+        ('https://192.0.2.252', False, 'unverified'),
+        ('http://192.0.2.252', False, 'none'),
+        ('http://192.0.2.252', True, 'none'),
+    ],
+)
+def test_transport_security(base_url: str, verify_ssl: bool, expected: str) -> None:
+    assert _config(base_url, verify_ssl=verify_ssl).transport_security == expected
 
 
 def test_from_env_accepts_a_bare_host_and_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -77,6 +116,7 @@ def test_from_env_accepts_a_bare_host_and_defaults(monkeypatch: pytest.MonkeyPat
     config = RouterOSConfig.from_env()
     assert config.base_url == 'https://192.0.2.252:8443'
     assert config.verify_ssl is False
+    assert config.transport_security == 'unverified'
     assert config.timeout == 10.0
 
 
@@ -283,6 +323,7 @@ def test_collect_overview_merges_every_table_per_interface() -> None:
     assert all(m in ('GET', 'POST') for m, _ in seen)
     assert set(overview.raw) >= {'interface', 'interface/ethernet', 'interface/bridge/port'}
     assert overview.host == '192.0.2.252'
+    assert overview.transport_security == 'none'  # the fake answers on http://
     assert overview.collected_at.startswith('2027-')  # 1_800_000_000 is January 2027
 
 
@@ -453,3 +494,39 @@ def test_link_expectation_defaults_to_running_only() -> None:
     result = verify_links(_overview(), [expectation])
     assert result.passed is True
     assert [c.check for c in result.verdicts[0].checks] == ['running']
+
+
+@pytest.mark.parametrize(
+    ('transport', 'expected'),
+    [
+        ('none', 'plain http: the password crossed the network in clear text'),
+        ('unverified', 'TLS certificate not verified'),
+    ],
+)
+def test_render_overview_warns_when_the_transport_is_not_verified_tls(
+    transport: str, expected: str
+) -> None:
+    from rich.console import Console
+    from unifi_mapper.routeros.collect import RouterOSOverview
+    from unifi_mapper.routeros.render import render_overview
+
+    console = Console(record=True, width=200)
+    overview = RouterOSOverview(
+        collected_at='2026-10-28T14:00:00', host='192.0.2.252', transport_security=transport
+    )
+    render_overview(console, overview)
+    assert expected in console.export_text()
+
+
+def test_render_overview_is_quiet_about_verified_tls() -> None:
+    from rich.console import Console
+    from unifi_mapper.routeros.collect import RouterOSOverview
+    from unifi_mapper.routeros.render import render_overview
+
+    console = Console(record=True, width=200)
+    overview = RouterOSOverview(
+        collected_at='2026-10-28T14:00:00', host='192.0.2.252', transport_security='verified'
+    )
+    render_overview(console, overview)
+    text = console.export_text()
+    assert 'clear text' not in text and 'not verified' not in text
