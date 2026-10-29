@@ -1,9 +1,11 @@
-# Audit one room's access point
+# Audit and compare rooms' access points
 
-`unifi-mapper diagnose ap-room` and the MCP tool `audit_ap_room` produce the same structured
-report for one AP. They collect controller evidence and, when requested, compare a
-replacement model against independent prerequisites. The audit does not measure room
-coverage, predict a speed gain or make a purchase recommendation.
+`unifi-mapper diagnose room` (an alias for `unifi-mapper diagnose ap-room`) and the MCP tool
+`audit_ap_room` produce the same structured report for one AP. They collect controller
+evidence and, when requested, compare a replacement model against independent
+prerequisites. `unifi-mapper diagnose compare-rooms` and `compare_ap_rooms` compare
+observations of two actual APs. These reports do not measure room coverage, predict a
+speed gain or make a purchase recommendation.
 
 All controller access uses the shared read-only transport. The audit reads existing
 telemetry, configuration and history; it never starts an RF scan, speedtest, ping, SSH
@@ -14,7 +16,7 @@ does not save files. The MCP server's normal call log still applies.
 
 ```bash
 unifi-mapper diagnose ap-room "Office AP"
-unifi-mapper diagnose ap-room "Office AP" --json
+unifi-mapper diagnose room "Office AP" --json
 ```
 
 Use an exact adopted AP name, MAC or IP. Names match in full without regard to case; MACs
@@ -44,7 +46,47 @@ attachment can leave a metric `"Unknown"`. Missing values are not treated as zer
 interval does not establish peak demand, and channel utilization alone does not prove
 congestion.
 
-## Compare a replacement
+## Compare two actual APs
+
+```bash
+# Two observed APs with the default 24-hour requested history
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP"
+
+# Share one baseline and one follow-up snapshot across the pair
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP" --sample-seconds 100 --json
+
+# The same comparison through the room shortcut
+unifi-mapper diagnose room "Office AP" --compare-ap "Reference AP" \
+  --history-hours 48 --sample-seconds 100 --markdown
+```
+
+Both selectors use the exact adopted AP name, MAC or IP rules above, and must resolve to
+different APs. A room label or a model name is not a substitute for an AP's identity.
+The actual models can be absent from the capability catalogue: this comparison uses
+observed evidence and makes no replacement assessment.
+
+`--sample-seconds 0` gives snapshots; 30–180 seconds requests a shared baseline and
+follow-up read, with one sampling wait for both APs. The compact report keeps each AP's
+observed bands, radios, associated client count, uplink state, freshness and source
+coverage. Partial client counts are lower bounds. Interval metrics retain their validity,
+reasons, units and each owner's measurement window. A numeric difference is emitted only
+for compatible valid observations with matching owner windows; it is the reference AP's
+value minus the first AP's value.
+
+Each side records any detail omitted by its underlying audit in `upstream_truncation`.
+The comparison's own `truncation` records further omissions. Its structured and rendered
+reports are bounded to 64 KiB; omitted optional detail is explicitly marked.
+
+The shared controller reads do not imply identical device observation times. Different
+clients, traffic, channels and locations prevent a controlled speed or coverage benchmark,
+and a short sample does not identify the better AP or establish peak demand.
+
+`--compare-ap` cannot be combined with `--compare-model` / `--compare`, caller client
+inclusions, price, budget or installation options. Use `--compare-model` when assessing
+a proposed replacement; use `--compare-ap` or `diagnose compare-rooms` when comparing
+two APs that already exist in the controller.
+
+## Compare a replacement model
 
 ```bash
 unifi-mapper diagnose ap-room "Office AP" --sample-seconds 60 --compare-model U7-Pro \
@@ -54,6 +96,9 @@ unifi-mapper diagnose ap-room "Office AP" --sample-seconds 60 --compare-model U7
   --replacement-mac 02:00:00:00:00:07 --candidate-firmware 8.3.2 \
   --lan-destination 02:00:00:00:00:20 --mounting ceiling --environment indoor --json
 ```
+
+`--compare U7-Pro` is an alias for `--compare-model U7-Pro`. Both expect an exact
+catalogue model or alias, rather than the name of an adopted AP.
 
 The price, date, firmware and identities above are examples of caller inputs. Supply your
 own values; the audit does not discover a current market price or assume that an intended
@@ -108,7 +153,7 @@ being present in the catalogue does not mean every feature is ready. An unknown 
 alias returns `MODEL_NOT_IN_CATALOGUE`, without a guessed fallback. Advertised coverage
 does not measure coverage through your room's walls.
 
-## Read the report
+## Read the single-AP report
 
 Plain text and `--markdown` are summaries; `--json` carries all report fields.
 `--json` and `--markdown` are mutually exclusive.
@@ -137,7 +182,7 @@ disconnect.
 The default policy permits at most 64 logical queries, 20 pages per history source, 100
 rows per history page and 6,000 examined history rows across the audit. It retains at most
 200 history detail rows and 128 client detail rows, and bounds topology traversal at 16
-hops. It also bounds text and the canonical structured report at 512 KiB. Optional detail
+hops. It also bounds text and the single-AP canonical structured report at 512 KiB. Optional detail
 can be omitted while evidence references and conclusions remain; if the required report
 cannot fit, the audit returns `RESULT_TOO_LARGE`. Inspect the omission and stop-reason
 fields rather than interpreting a short report as an empty history.
@@ -165,6 +210,28 @@ deadline cannot fit the requested interval and collection allowance is rejected 
 collection. The earlier server deadline can also return the normal MCP `TIMEOUT` error.
 
 ## MCP arguments
+
+### Actual AP comparison
+
+Call `compare_ap_rooms` directly on the direct surface, or use `execute_tool` with
+`tool_name: "compare_ap_rooms"` and these arguments in `params`:
+
+```json
+{
+  "ap": "Office AP",
+  "reference_ap": "Reference AP",
+  "history_hours": 24,
+  "sample_seconds": 100
+}
+```
+
+`ap` and `reference_ap` are required. `history_hours` defaults to 24 and accepts 1–168;
+`sample_seconds` defaults to 0 and also accepts 30–180. There are no price, catalogue-model,
+client-inclusion or installation arguments. The result contains compact `left` and `right`
+observations, a shared `capture`, paired `metrics`, per-AP `sources`, `evidence` and explicit
+`limitations`. Inspect `execution` and metric reasons before interpreting differences.
+
+### Single AP and replacement model
 
 Call `audit_ap_room` directly on the direct surface, or call `execute_tool` with
 `tool_name: "audit_ap_room"` and these arguments in `params`:
@@ -200,7 +267,7 @@ installation default to absent. Monetary amounts must be decimal strings or inte
 not floating-point JSON numbers. `price_quote` also accepts an optional `supplied_at`
 timestamp with an explicit time zone; it does not replace `quoted_at`.
 
-The tool uses controller credentials, is read-only and is marked non-idempotent because
-it can sample changing counters. A deadline partial report is still a returned report:
+Both tools use controller credentials, are read-only and are marked non-idempotent because
+they can sample changing counters. A deadline partial report is still a returned report:
 inspect `result.execution` inside the normal `{"ok": true, "result": ...}` envelope.
 For general transport errors and timeouts, see the [MCP server guide](../mcp-server/MCP_SERVER_GUIDE.md#errors).

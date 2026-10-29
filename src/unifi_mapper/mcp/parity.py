@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 # Why a unifi-mapper command has no MCP tool.
 CLI_ONLY_CATEGORIES: dict[str, str] = {
+    'alias': 'another spelling of a command already served by its named MCP counterpart',
     'writer': 'changes controller state; the control boundary keeps writes on the CLI',
     'by nature': 'only makes sense at a terminal (shell completions, local files, the port-mapper)',
     'active probe': 'runs a command on the gateway over SSH; kept off MCP by issue 092',
@@ -40,6 +41,7 @@ CLI_GAP_CATEGORIES: dict[str, str] = {
 # unifi-mapper commands with no MCP tool, each with "category: detail". A command an MCP tool
 # names with cli: must not be here; a command that stops existing must be removed.
 CLI_ONLY: dict[str, str] = {
+    'diagnose room': 'alias: diagnose ap-room, served by the audit_ap_room MCP tool',
     # Writers: the CLI's plan -> review -> apply flow, never over MCP (issue 019).
     'stp rollback': 'writer: applies a saved rollback plan to the controller',
     'inventory update-firmware': 'writer: triggers firmware upgrades (preview by default)',

@@ -143,6 +143,9 @@ unifi-mapper diagnose ap-retries --radio na --interval 30 --threshold 10
 # One exact AP's clients, history and replacement prerequisites, with one passive sample
 unifi-mapper diagnose ap-room "Office AP" --sample-seconds 60 --compare-model U7-Pro --json
 
+# Compare two actual APs through shared baseline and follow-up reads
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP" --sample-seconds 100 --json
+
 # One AP's 2.4 GHz counters every 60 s, 6 times, beside a known-good AP, as a ticket report
 # (CLI only; Ctrl-C writes the samples so far and exits 130; --ping-clients adds SSH pings)
 unifi-mapper diagnose ap-health "AP 1" --reference "AP 2" --essid "SSID A" --output ap-1.md
@@ -172,7 +175,8 @@ unifi-mapper backup verify ~/Downloads/network-backup.unf
 unifi-mapper controller events --since-hours 1 --category security --max-events 50
 ```
 
-`diagnose device-stats`, `diagnose ap-retries`, `diagnose ap-room` and the `controller`
+`diagnose device-stats`, `diagnose ap-retries`, `diagnose ap-room`, `diagnose room`,
+`diagnose compare-rooms` and the `controller`
 commands read the controller through the same read-only transport as the MCP server, so a write would be refused
 before it left the machine. Secret values never reach their output: `controller config --json`
 lists what it removed by key path in `sanitised_paths`, never by value. `controller
@@ -181,14 +185,18 @@ object does not appear; `controller events` shows the edits, in the admin-activi
 
 ### AP room audit
 
-`diagnose ap-room AP` reads one exact AP's identity, clients, history, attachment, WLANs and
-dated WAN evidence. Names match in full without regard to case; MAC and IP selectors are
+`diagnose room AP` is an alias for `diagnose ap-room AP`. Both read one exact AP's identity,
+clients, history, attachment, WLANs and dated WAN evidence. Names match in full without
+regard to case; MAC and IP selectors are
 normalized. A duplicate name requires an exact MAC. It does not start a scan, speedtest,
 ping or other active probe, and does not change settings or associations.
 
 ```bash
 # Snapshot, with the default 24-hour requested history
 unifi-mapper diagnose ap-room "Office AP"
+
+# The room and model-option aliases are equivalent
+unifi-mapper diagnose room "Office AP" --compare U7-Pro
 
 # One shared follow-up device snapshot; all interval metrics use this pair
 unifi-mapper diagnose ap-room "Office AP" --history-hours 48 --sample-seconds 60 --markdown
@@ -207,7 +215,8 @@ unifi-mapper diagnose ap-room "Office AP" --compare-model U7-Pro \
 | `AP` | Required exact adopted AP name, full MAC or IP |
 | `--history-hours` | Requested history window, 1–168 hours; default 24; controller retention may be shorter |
 | `--sample-seconds` | `0` for a snapshot (default), or an integer 30–180 for one follow-up sample |
-| `--compare-model` | Exact catalogue model or alias; currently `U6-Pro`, `UAP6MP` (U6-Pro), or `U7-Pro` |
+| `--compare-model` / `--compare` | Exact catalogue model or alias; currently `U6-Pro`, `UAP6MP` (U6-Pro), or `U7-Pro` |
+| `--compare-ap` | Exact second AP name, MAC or IP; produces the actual AP comparison described below |
 | `--include-client` | Repeat for up to 20 distinct full client MACs; a caller assertion, not proof the client visited this AP |
 | `--price` | Caller quote as `CURRENCY:AMOUNT`, with a three-letter currency and exact nonnegative decimal amount |
 | `--quote-date` | Quote date as `YYYY-MM-DD`; requires `--price` |
@@ -240,6 +249,33 @@ prints the accepted evidence with `execution: deadline` and exits 1. If no inven
 accepted, it returns an error. A finished audit can contain warnings, `Unknown` or `Partial`
 sections and still exit 0; this is not an all-clear verdict. Invalid options exit 2.
 Ctrl-C exits 130 with an interruption message and does not promise a partial report.
+
+### Compare actual APs
+
+```bash
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP"
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP" --sample-seconds 100 --json
+unifi-mapper diagnose room "Office AP" --compare-ap "Reference AP" \
+  --history-hours 48 --sample-seconds 100 --markdown
+```
+
+Both positional arguments to `diagnose compare-rooms` are exact adopted AP names, MACs or
+IPs and must resolve to distinct APs. The command accepts `--history-hours` (1–168, default
+24), `--sample-seconds` (0 for snapshots or 30–180), and mutually exclusive `--json` /
+`--markdown` output options. `diagnose room AP --compare-ap REFERENCE_AP` and
+`diagnose ap-room AP --compare-ap REFERENCE_AP` produce the same result.
+
+The pair shares the initial and optional follow-up device reads. Its compact report
+compares observed bands, radios, current client counts, uplinks and valid interval
+metrics, retaining freshness, per-AP source coverage and each metric owner's time window.
+Partial client counts are lower bounds. Numeric differences mean reference minus first AP
+and require compatible valid measurements with equal owner windows.
+
+Neither observed model needs a catalogue entry. Different clients and locations mean this
+is an observational comparison, so it cannot establish a speed or coverage winner.
+`--compare-ap` rejects model comparison, client-inclusion, price, budget and installation
+options; those belong to the replacement-model assessment. The single-AP audit's
+sampling, deadline and interruption rules also apply.
 
 ### Longer AP and client investigations
 
@@ -633,6 +669,8 @@ Every command on the `unifi-mapper` entry point. All are read-only unless noted.
 | `diagnose device-stats` | One device's CPU, memory, load, uptime, radios and per-VAP TX counters |
 | `diagnose ap-retries` | Every AP's per-VAP TX retry rate over an interval (two device reads) |
 | `diagnose ap-room` | One exact AP's clients, history, passive sample and optional replacement prerequisites; `--json` or `--markdown` |
+| `diagnose room` | Alias for `diagnose ap-room`; `--compare` aliases `--compare-model`, and `--compare-ap` compares another actual AP |
+| `diagnose compare-rooms` | Two exact APs' observed radios, clients, uplinks and interval metrics from shared controller reads; `--json` or `--markdown` |
 | `diagnose ap-health` | One AP's 2.4 GHz counters sampled over time beside a reference AP (CLI only; `--ping-clients` uses SSH) |
 | `diagnose client-connectivity` | One client's lookup, AP counters, gateway ping, DNS, HTTP and flows, capped at 120 s (SSH) |
 | `diagnose inter-vlan` | Inter-VLAN routing and firewall verdict between two endpoints |

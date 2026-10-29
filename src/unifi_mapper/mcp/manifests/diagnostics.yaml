@@ -270,3 +270,34 @@ tools:
       installation:
         type: object
         description: Optional caller replacement identity, firmware, destination and physical setting
+
+  compare_ap_rooms:
+    module: unifi_mapper.diagnostics.ap_room.compare
+    handler: compare_ap_rooms
+    title: Compare AP Rooms
+    cli: diagnose compare-rooms
+    credentials: controller
+    idempotent: false
+    description: >-
+      Compare two actual adopted APs using shared read-only snapshots and optional shared
+      interval sampling. Reports observed radio bands, clients, uplinks and valid metrics,
+      with independent measurement windows and source limitations. This is an observational
+      comparison, not a controlled speed or coverage benchmark. Never changes settings,
+      scans RF, steers clients or writes files.
+    priority: P1
+    tags: [wifi, ap, room, compare, sampling, read-only]
+    parameters:
+      ap:
+        type: string
+        required: true
+        description: First exact adopted AP name, MAC or IP
+      reference_ap:
+        type: string
+        required: true
+        description: Second exact adopted AP name, MAC or IP
+      history_hours:
+        type: integer
+        description: Requested history window, 1-168 hours; default 24
+      sample_seconds:
+        type: integer
+        description: 0 for snapshots; 30-180 for a shared follow-up interval

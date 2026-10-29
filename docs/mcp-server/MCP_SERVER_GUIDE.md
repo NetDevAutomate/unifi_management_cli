@@ -3,7 +3,7 @@
 ## Overview
 
 `unifi-mcp` is a stdio [Model Context Protocol](https://modelcontextprotocol.io/) server over
-the same Python modules the `unifi-mapper` CLI uses. It registers **100 tools** in eight
+the same Python modules the `unifi-mapper` CLI uses. It registers **101 tools** in eight
 categories (see [Tool categories](#tool-categories) and the [tool index](#tool-index)). Every
 tool it will run is read-only against the controller. The three tools that would change it
 are refused over MCP (see [Control boundary](#mcp-control-boundary)); those changes go through
@@ -320,7 +320,7 @@ the private `_get_versions_from_api`. No tool uses either.
 | Surface | `tools/list` shows | Size (measured at this commit) |
 | --- | --- | --- |
 | `discovery` (default) | the four meta-tools: `search_tools`, `list_categories`, `get_tool_info`, `execute_tool` | 4 tools, about 6.4k characters |
-| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 90 tools (4 + 86) |
+| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 91 tools (4 + 87) |
 
 On either surface every catalog tool runs through the same `ToolRunner`, so arguments are
 validated, credentials gated, results masked and errors coded identically. The 11 pipeline
@@ -329,7 +329,7 @@ are reachable only through `execute_tool`; the 3 mutating tools are never listed
 `--check` prints `listed_tools` for both surfaces.
 
 Use `direct` with hosts that defer tool schemas (kiro-cli, Claude Code tool search): the
-host keeps the 90 schemas out of context until needed and the model calls tools by name. Use
+host keeps the 91 schemas out of context until needed and the model calls tools by name. Use
 `discovery` with hosts that load every schema up front (Codex): the model searches, reads one
 schema with `get_tool_info`, then calls `execute_tool`.
 
@@ -366,21 +366,21 @@ tools that compute from their input, and for `get_wan_speedtest_history` and
 
 ## Tool Categories
 
-Counted from `ToolRegistry()` at this commit (100 tools):
+Counted from `ToolRegistry()` at this commit (101 tools):
 
 | Category | Tools | Covers |
 | --- | ---: | --- |
 | analysis | 58 | IP conflicts, storms, MAC table, VLAN diagnostics and coverage, STP topology, priority audit, guard, path costs, drift, preflight and snapshots, link quality and link-speed audit, port-profile usage and validation, MTU, QoS, SFP, LAG, PoE and power budgets, uplink redundancy and transparency, client density, DHCP pools, device freshness, capacity, firmware and firmware drift, the device inventory, port-naming capabilities, Wi-Fi radio, neighbouring APs and their baseline, traffic matrix, per-VLAN traffic reports and store coverage, foreign bridges, 10G readiness, and the config-drift, link-error and roaming baseline comparisons |
 | connectivity | 4 | Firewall check, path analysis, traceroute, inter-VLAN routing |
-| diagnostics | 13 | Health, the all-diagnostics summary, performance, security, connectivity, single-port inspection, all-ports view, port-profile diff, port evidence bundle, one-AP room audit and replacement prerequisites, WAN health, the recorded speedtest history and offline backup verification |
+| diagnostics | 14 | Health, the all-diagnostics summary, performance, security, connectivity, single-port inspection, all-ports view, port-profile diff, port evidence bundle, one-AP room audit and replacement prerequisites, two-AP observation comparison, WAN health, the recorded speedtest history and offline backup verification |
 | discovery | 5 | Find device, IP or MAC; client trace; client history |
 | network | 6 | Firewall zones and policies, ACLs, DNS policies, clients, networks (Network Integration API, `network_api` family) |
 | observability | 7 | Event, alarm, system-log and admin-audit history; port counter rates and history; site-wide recent events; one device's stats, AP retry rates, raw config objects and the config-change timeline |
 | protect | 5 | Cameras, NVR, sensors, lights, doorbells (`protect` family) |
 | routeros | 2 | A MikroTik RouterOS switch inside the UniFi L2 domain: per-port link, negotiated rate, bridge VLANs, RSTP role, learned hosts and LLDP neighbour over its REST API, and a check of declared link expectations (`routeros` family) |
 
-Of the 100: 3 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
-`restore_radio_config`) and 11 are pipeline tools, leaving 86 on the direct surface.
+Of the 101: 3 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
+`restore_radio_config`) and 11 are pipeline tools, leaving 87 on the direct surface.
 
 Some tools overlap on purpose, and their descriptions say which to use. `get_device_stats`
 repeats the CPU, memory, load and uptime that `find_device` reports, and one AP's share of
@@ -402,8 +402,9 @@ always empty and `1m` and `1y` left out the newest 8 and about 61 days ([issue
 
 ### AP room audit
 
-`audit_ap_room` is the counterpart of `unifi-mapper diagnose ap-room`. It reads one exact
-AP's identity, current clients, demonstrated recent visitors, history, attachment, WLAN
+`audit_ap_room` is the counterpart of `unifi-mapper diagnose ap-room` and its
+`unifi-mapper diagnose room` alias. It reads one exact AP's identity, current clients,
+demonstrated recent visitors, history, attachment, WLAN
 configuration and dated WAN evidence. It can take one passive follow-up device snapshot
 and compare a replacement against separate feature prerequisites. It never starts an RF
 scan, speedtest, SSH probe, reconnect or configuration change.
@@ -441,6 +442,46 @@ waiting. Its late result is discarded, and the worker retains its permit until i
 
 The [AP room audit guide](../guides/ap-room-audit.md) has complete CLI and MCP examples,
 report fields, catalogue limitations, and the query, history and output limits.
+
+### Compare two actual APs
+
+`compare_ap_rooms` is the counterpart of `unifi-mapper diagnose compare-rooms` and the
+`--compare-ap` option on `diagnose room` / `diagnose ap-room`. It compares actual adopted APs
+without requiring their models in the capability catalogue. Use `audit_ap_room` with
+`compare_model` for a proposed replacement model.
+
+| Parameter | Default and meaning |
+| --- | --- |
+| `ap` | Required exact first adopted AP name, full MAC or IP |
+| `reference_ap` | Required exact second adopted AP name, full MAC or IP; must resolve to a different AP |
+| `history_hours` | `24`; integer 1–168, a requested history window |
+| `sample_seconds` | `0` for snapshots, or integer 30–180 for one shared sampling interval |
+
+```json
+{
+  "tool_name": "compare_ap_rooms",
+  "params": {
+    "ap": "Office AP",
+    "reference_ap": "Reference AP",
+    "sample_seconds": 100
+  }
+}
+```
+
+Names match in full without regard to case, and MACs and IPs are normalized. Duplicate
+names require exact MACs; model names and partial names are not selectors.
+
+The comparison shares baseline and follow-up device reads across both APs. Its compact
+`left` and `right` observations cover radios, bands, current clients, uplinks and freshness;
+`metrics` preserves each side's validity and owner measurement window. Partial client
+counts are lower bounds. Numeric differences are reference minus first AP and appear only
+for compatible valid measurements with matching owner windows. `sources` retains each
+AP's collection status and limitations.
+
+Shared polls do not make the APs' traffic, clients or locations comparable under
+controlled conditions. This report is an observation comparison, not a speed or coverage
+benchmark. It uses the same guarded read-only collection and deadline rules as the
+single-AP audit, with no scan, speedtest, client steering or controller changes.
 
 ## Errors
 
@@ -732,7 +773,7 @@ The design rationale and the decisions still open are in the
 
 ## Tool Index
 
-All 100 registered tools by category, generated from `ToolRegistry()`. **Family** is
+All 101 registered tools by category, generated from `ToolRegistry()`. **Family** is
 the credential family a tool needs (`none`: it computes from its input). **Marks**:
 *mutating* tools are never listed or run over MCP; *pipeline* tools are reachable only
 through `execute_tool`; *writes a local file* drops `readOnlyHint`. Every tool that is
@@ -811,11 +852,12 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 | `path_analysis` | `controller` |  | Network path analysis between two endpoints |
 | `traceroute` | `controller` |  | Layer 3 path tracing to destination |
 
-### diagnostics (13)
+### diagnostics (14)
 
 | Tool | Family | Marks | Description |
 | --- | --- | --- | --- |
 | `audit_ap_room` | `controller` |  | Read-only audit of one exact AP with client/history evidence, optional single-interval sampling and an optional replacement-model comparison. Preserves missing/stale data, history limits, per-feature prerequisites and dated WAN evidence. sample_seconds is 0 or 30-180; a sampled call waits once. Never scans RF, runs a speedtest, writes files or changes controller settings. |
+| `compare_ap_rooms` | `controller` |  | Compare two actual adopted APs using shared read-only snapshots and optional shared interval sampling. Reports observed radio bands, clients, uplinks and valid metrics, with independent measurement windows and source limitations. This is an observational comparison, not a controlled speed or coverage benchmark. Never changes settings, scans RF, steers clients or writes files. |
 | `connectivity_analysis` | `controller` |  | Connection troubleshooting and path analysis |
 | `diagnose_switch_port` | `controller` |  | Read-only evidence bundle for one switch port, for vendor tickets. Switch identity and Network application version, the raw port_table entry with negotiation fields and raw speed_caps, the full port override with both profile ids side by side, an optional diff of two port profiles, where the controller places each client, events and system log, counter samples with the recorded counter history, every port on the switch and the Integration API port capability. Includes request_audit as proof that collection never wrote to the controller. counter_samples above 1 blocks for 100 s per extra sample. |
 | `diff_port_profiles` | `controller` |  | Key-by-key diff of two port profiles (rest/portconf) with identity and attr_* metadata kept separate, referenced networks resolved to names and VLANs, and every switch port that runs each profile with its live speed. Read-only. |
