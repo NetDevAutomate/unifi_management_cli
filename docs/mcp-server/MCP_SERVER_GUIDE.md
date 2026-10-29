@@ -3,7 +3,7 @@
 ## Overview
 
 `unifi-mcp` is a stdio [Model Context Protocol](https://modelcontextprotocol.io/) server over
-the same Python modules the `unifi-mapper` CLI uses. It registers **99 tools** in eight
+the same Python modules the `unifi-mapper` CLI uses. It registers **100 tools** in eight
 categories (see [Tool categories](#tool-categories) and the [tool index](#tool-index)). Every
 tool it will run is read-only against the controller. The three tools that would change it
 are refused over MCP (see [Control boundary](#mcp-control-boundary)); those changes go through
@@ -62,8 +62,8 @@ second or less and is reported on stderr, never on the stdout JSON-RPC stream.
 
 **After changing the checkout.** uvx caches the build of a local path and rebuilds it only
 when a cache key changes. `pyproject.toml` sets `[tool.uv] cache-keys` to `pyproject.toml`,
-`src/**/*.py` and `src/**/*.yaml`, so the next plain launch picks up any code or manifest
-edit, committed or not, and reuses the cached build otherwise:
+`src/**/*.py` and `src/**/*.yaml`, so the next plain launch picks up any code, manifest or
+bundled AP capability catalogue edit, committed or not, and reuses the cached build otherwise:
 
 ```bash
 uvx --python 3.12 --from /ABS/PATH/TO/unifi_management_cli unifi-mcp
@@ -320,7 +320,7 @@ the private `_get_versions_from_api`. No tool uses either.
 | Surface | `tools/list` shows | Size (measured at this commit) |
 | --- | --- | --- |
 | `discovery` (default) | the four meta-tools: `search_tools`, `list_categories`, `get_tool_info`, `execute_tool` | 4 tools, about 6.4k characters |
-| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 89 tools (4 + 85), about 215k characters |
+| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 90 tools (4 + 86) |
 
 On either surface every catalog tool runs through the same `ToolRunner`, so arguments are
 validated, credentials gated, results masked and errors coded identically. The 11 pipeline
@@ -329,7 +329,7 @@ are reachable only through `execute_tool`; the 3 mutating tools are never listed
 `--check` prints `listed_tools` for both surfaces.
 
 Use `direct` with hosts that defer tool schemas (kiro-cli, Claude Code tool search): the
-host keeps the 89 schemas out of context until needed and the model calls tools by name. Use
+host keeps the 90 schemas out of context until needed and the model calls tools by name. Use
 `discovery` with hosts that load every schema up front (Codex): the model searches, reads one
 schema with `get_tool_info`, then calls `execute_tool`.
 
@@ -360,27 +360,27 @@ writes a local file), `destructiveHint: false`, `openWorldHint` (false for the s
 tools that compute from their input, and for `get_wan_speedtest_history` and
 `verify_config_backup`, which read a local file; none of them contacts a controller), and
 `idempotentHint: false` for the sampling tools (`get_port_counter_rates`,
-`get_ap_retry_rates`, `diagnose_switch_port`, `check_device_freshness`). `execute_tool` is annotated non-read-only because it can reach
+`get_ap_retry_rates`, `diagnose_switch_port`, `check_device_freshness`, `audit_ap_room`). `execute_tool` is annotated non-read-only because it can reach
 `snapshot_radio_config`. The [active probes](#active-probes-opt-in), when listed, carry
 `readOnlyHint: false`, `idempotentHint: false` and `openWorldHint: true`.
 
 ## Tool Categories
 
-Counted from `ToolRegistry()` at this commit (99 tools):
+Counted from `ToolRegistry()` at this commit (100 tools):
 
 | Category | Tools | Covers |
 | --- | ---: | --- |
 | analysis | 58 | IP conflicts, storms, MAC table, VLAN diagnostics and coverage, STP topology, priority audit, guard, path costs, drift, preflight and snapshots, link quality and link-speed audit, port-profile usage and validation, MTU, QoS, SFP, LAG, PoE and power budgets, uplink redundancy and transparency, client density, DHCP pools, device freshness, capacity, firmware and firmware drift, the device inventory, port-naming capabilities, Wi-Fi radio, neighbouring APs and their baseline, traffic matrix, per-VLAN traffic reports and store coverage, foreign bridges, 10G readiness, and the config-drift, link-error and roaming baseline comparisons |
 | connectivity | 4 | Firewall check, path analysis, traceroute, inter-VLAN routing |
-| diagnostics | 12 | Health, the all-diagnostics summary, performance, security, connectivity, single-port inspection, all-ports view, port-profile diff, port evidence bundle, WAN health, the recorded speedtest history and offline backup verification |
+| diagnostics | 13 | Health, the all-diagnostics summary, performance, security, connectivity, single-port inspection, all-ports view, port-profile diff, port evidence bundle, one-AP room audit and replacement prerequisites, WAN health, the recorded speedtest history and offline backup verification |
 | discovery | 5 | Find device, IP or MAC; client trace; client history |
 | network | 6 | Firewall zones and policies, ACLs, DNS policies, clients, networks (Network Integration API, `network_api` family) |
 | observability | 7 | Event, alarm, system-log and admin-audit history; port counter rates and history; site-wide recent events; one device's stats, AP retry rates, raw config objects and the config-change timeline |
 | protect | 5 | Cameras, NVR, sensors, lights, doorbells (`protect` family) |
 | routeros | 2 | A MikroTik RouterOS switch inside the UniFi L2 domain: per-port link, negotiated rate, bridge VLANs, RSTP role, learned hosts and LLDP neighbour over its REST API, and a check of declared link expectations (`routeros` family) |
 
-Of the 99: 3 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
-`restore_radio_config`) and 11 are pipeline tools, leaving 85 on the direct surface.
+Of the 100: 3 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
+`restore_radio_config`) and 11 are pipeline tools, leaving 86 on the direct surface.
 
 Some tools overlap on purpose, and their descriptions say which to use. `get_device_stats`
 repeats the CPU, memory, load and uptime that `find_device` reports, and one AP's share of
@@ -399,6 +399,48 @@ the period that was sampled:
 ported from the prototype the tool's `1w` was
 always empty and `1m` and `1y` left out the newest 8 and about 61 days ([issue
 069](../issues/069-vlan-reports-read-tiers-without-recent-data.md)).
+
+### AP room audit
+
+`audit_ap_room` is the counterpart of `unifi-mapper diagnose ap-room`. It reads one exact
+AP's identity, current clients, demonstrated recent visitors, history, attachment, WLAN
+configuration and dated WAN evidence. It can take one passive follow-up device snapshot
+and compare a replacement against separate feature prerequisites. It never starts an RF
+scan, speedtest, SSH probe, reconnect or configuration change.
+
+| Parameter | Default and meaning |
+| --- | --- |
+| `ap` | Required exact adopted AP name, full MAC or IP; a duplicate name requires a MAC |
+| `history_hours` | `24`; integer 1–168, a requested window rather than guaranteed retention |
+| `sample_seconds` | `0` for a snapshot, or integer 30–180 for one shared follow-up sample |
+| `compare_model` | Absent; exact bundled model or alias (`U6-Pro`, `UAP6MP`, `U7-Pro`) |
+| `include_clients` | No caller inclusions; up to 20 distinct full MACs, kept separate from observed associations |
+| `price_quote` | Absent; caller `amount` and `currency`, optional `quoted_at`, timezone-aware `supplied_at`, `includes_tax` and `includes_delivery` |
+| `budget` | Absent; caller `amount` and `currency`, compared only in matching currencies |
+| `installation` | Absent; optional `replacement_mac`, `candidate_firmware`, `lan_destination` MAC, `mounting` (`ceiling`/`wall`) and `environment` (`indoor`/`outdoor`) |
+
+Use decimal strings for monetary amounts, for example
+`{"amount": "185.00", "currency": "GBP"}`. The server does not fetch prices or convert
+currencies. The bundled catalogue has dated source provenance and basic hardware claims;
+missing firmware, security, regional, mesh, physical-installation or power rules remain
+unknown. A model's presence is not a guarantee that its features are ready.
+
+The report separates source status from findings. Missing or stale data is explicit,
+visitor counts do not establish peak concurrency, and a historical WAN speedtest does not
+establish current capacity. The normal `{"ok": true, "result": ...}` envelope may contain
+a partial report: check `result.execution`, section statuses, source stop reasons and
+truncation counts.
+
+The default allowance is 90 seconds for a snapshot or `sample_seconds + 70` (at most 250),
+including five seconds reserved for finalization and subject to an earlier server deadline.
+Reads have a nominal 10-second attempt timeout bounded by the remaining allowance. A
+collection timeout after the initial inventory yields the accepted evidence with
+`execution: "deadline"`; a timeout before inventory yields an error. An admitted worker
+read, including an authentication refresh or replay, may finish after the caller stops
+waiting. Its late result is discarded, and the worker retains its permit until it ends.
+
+The [AP room audit guide](../guides/ap-room-audit.md) has complete CLI and MCP examples,
+report fields, catalogue limitations, and the query, history and output limits.
 
 ## Errors
 
@@ -448,7 +490,7 @@ configs.
 Every call has a server-side deadline, `UNIFI_MCP_TOOL_TIMEOUT` (270 s by default, 5–3600;
 issue [012](../issues/012-mcp-default-tool-deadline.md)): a wedged controller or a stuck
 helper ends as a `[TIMEOUT]` error result, logged on stderr, and frees its concurrency slot.
-The default is above the longest read-only tools (counter sampling blocks for about 100 s)
+The default is above the AP room audit's maximum 250-second allowance
 and 30 s below the 300 s per-call limit the snippets below give the client: if the client's
 limit were the lower one, it would give up first and the server's `[TIMEOUT]` would never
 reach the model. If you raise one, keep the client's limit above the server's. The deadline
@@ -690,7 +732,7 @@ The design rationale and the decisions still open are in the
 
 ## Tool Index
 
-All 99 registered tools by category, generated from `ToolRegistry()`. **Family** is
+All 100 registered tools by category, generated from `ToolRegistry()`. **Family** is
 the credential family a tool needs (`none`: it computes from its input). **Marks**:
 *mutating* tools are never listed or run over MCP; *pipeline* tools are reachable only
 through `execute_tool`; *writes a local file* drops `readOnlyHint`. Every tool that is
@@ -769,10 +811,11 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 | `path_analysis` | `controller` |  | Network path analysis between two endpoints |
 | `traceroute` | `controller` |  | Layer 3 path tracing to destination |
 
-### diagnostics (12)
+### diagnostics (13)
 
 | Tool | Family | Marks | Description |
 | --- | --- | --- | --- |
+| `audit_ap_room` | `controller` |  | Read-only audit of one exact AP with client/history evidence, optional single-interval sampling and an optional replacement-model comparison. Preserves missing/stale data, history limits, per-feature prerequisites and dated WAN evidence. sample_seconds is 0 or 30-180; a sampled call waits once. Never scans RF, runs a speedtest, writes files or changes controller settings. |
 | `connectivity_analysis` | `controller` |  | Connection troubleshooting and path analysis |
 | `diagnose_switch_port` | `controller` |  | Read-only evidence bundle for one switch port, for vendor tickets. Switch identity and Network application version, the raw port_table entry with negotiation fields and raw speed_caps, the full port override with both profile ids side by side, an optional diff of two port profiles, where the controller places each client, events and system log, counter samples with the recorded counter history, every port on the switch and the Integration API port capability. Includes request_audit as proof that collection never wrote to the controller. counter_samples above 1 blocks for 100 s per extra sample. |
 | `diff_port_profiles` | `controller` |  | Key-by-key diff of two port profiles (rest/portconf) with identity and attr_* metadata kept separate, referenced networks resolved to names and VLANs, and every switch port that runs each profile with its live speed. Read-only. |

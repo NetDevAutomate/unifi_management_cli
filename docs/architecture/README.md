@@ -28,16 +28,17 @@ Intelligence Layer
 API Integration Layer
 ├── UniFi Network API Client
 ├── UniFi Protect Client
-└── MCP Server (99 tools via the MCP SDK's FastMCP)
+└── MCP Server (100 tools via the MCP SDK's FastMCP)
 
 Analysis Toolkit
 ├── Analysis Tools (58 tools)
-├── Diagnostics (12 tools)
+├── Diagnostics (13 tools)
 ├── Discovery (5 tools)
 ├── Observability (7 tools)
 ├── Connectivity (4 tools)
 ├── Network Control (6 wrappers)
-└── Protect Integration (5 wrappers)
+├── Protect Integration (5 wrappers)
+└── RouterOS (2 wrappers)
 ```
 
 For detailed architecture documentation, see:

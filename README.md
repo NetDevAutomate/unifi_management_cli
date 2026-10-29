@@ -11,11 +11,13 @@ What it is good at:
   counters, as a report or a JSON bundle you can attach to a vendor ticket.
 - **Health checks**: 15 read-only diagnostics in one run (`diagnose all`), a WAN and
   speedtest history, AP retry rates, client connectivity from the client's VLAN.
+- **One room's AP**: current clients, recent visitors, history and an optional passive
+  counter sample, with evidence and prerequisites for a replacement-model comparison.
 - **Fleet audits**: link speeds below capability, MTU on uplinks, PoE budgets, STP root and
   priority placement, single-uplink switches, DHCP pool use.
 - **Port names from LLDP**: preview the names a switch's ports should carry, then write them
   only when you say so.
-- **An MCP server** with 85 read-only tools, so Claude, Codex or any MCP client can answer
+- **An MCP server** with 86 read-only tools, so Claude, Codex or any MCP client can answer
   "why is my phone slow?" against your own controller.
 
 ## Safety model
@@ -119,7 +121,7 @@ and RouterOS settings.
 
 ## What you can do
 
-101 commands in 18 groups; `unifi-mapper --help` lists them and
+102 commands in 12 groups; `unifi-mapper --help` lists them and
 [docs/reference/cli.md](docs/reference/cli.md) has an example for each. The ones people
 reach for first:
 
@@ -128,6 +130,7 @@ reach for first:
 | Health summary of the whole site | `diagnose all` | no |
 | Why one port is slow or flapping | `ports inspect "Switch" 7`, `ports diagnose "Switch" 7 --json` | no |
 | Where a client is, and its history | `ports client aa:bb:cc:dd:ee:ff` | no |
+| One AP's room evidence and upgrade prerequisites | `diagnose ap-room "Office AP" --compare-model U7-Pro` | no |
 | Ports negotiated below capability | `analyze link-speeds` | no |
 | STP: who is root, what should change | `stp audit-priorities`, `stp optimize`, `stp apply --plan FILE` | only with `--apply` / `--no-dry-run` |
 | Wi-Fi channel plan | `radio report`, `radio optimize` | only with `--apply` |
@@ -151,8 +154,16 @@ unifi-mapper controller config-changes --since-hours 168
 unifi-mapper backup verify site.unf
 unifi-mapper vlan-traffic report
 unifi-mapper ports client aa:bb:cc:dd:ee:ff
+unifi-mapper diagnose ap-room "Office AP" --sample-seconds 60 --compare-model U7-Pro --json
 unifi-mapper gateway ping 192.0.2.1
 ```
+
+`diagnose ap-room` is also the MCP tool `audit_ap_room`. It uses an exact AP name, MAC or
+IP, reads controller evidence, and optionally takes one follow-up sample after 30–180
+seconds. It never starts an RF scan, speedtest or SSH probe. Missing history and unverified
+upgrade prerequisites remain explicit; a room's coverage or a speed gain cannot be proven
+from a short counter sample. See the [AP room audit guide](docs/guides/ap-room-audit.md) for
+the full options, dated capability catalogue, caller-supplied prices and partial results.
 
 Exit codes: 0 done, 1 an error (one line on stderr; `--debug` for a traceback), 2 a usage
 error or a check that failed, 130 interrupted. The full table, with every command that exits
@@ -168,12 +179,12 @@ reads, and the port-naming write is opt-in.
 
 ## MCP server
 
-`unifi-mcp` serves the tool catalog over stdio. The catalog holds 99 entries in 8 categories:
-85 are read-only tools a client can call, 11 are pipeline steps that pass in-process objects
+`unifi-mcp` serves the tool catalog over stdio. The catalog holds 100 entries in 8 categories:
+86 are read-only tools a client can call, 11 are pipeline steps that pass in-process objects
 between those tools, and 3 are the CLI's write operations, which the server refuses to run. By
 default a client sees 4 discovery meta-tools (`search_tools`, `get_tool_info`,
 `list_categories`, `execute_tool`); with `UNIFI_MCP_TOOL_SURFACE=direct` it sees those 4 plus
-the 85 tools, 89 in all. It reads the same config file. Results flow to the AI host you connect
+the 86 tools, 90 in all. It reads the same config file. Results flow to the AI host you connect
 it to, so the same "reports are sensitive" rule applies. Every read-only CLI command has an MCP
 tool or a recorded reason (the SSH probes and the long-running AP sampler are CLI-only by
 decision); a test enforces it, so the two surfaces cannot drift apart silently.
@@ -212,6 +223,8 @@ reasoning. The ones that affect use today:
 ## Documentation
 
 - [Use cases and how-to](docs/guides/use-cases-and-howto.md): task-by-task walkthroughs.
+- [AP room audit](docs/guides/ap-room-audit.md): passive evidence, replacement prerequisites,
+  price inputs and the limits of partial history.
 - [Command reference](docs/reference/cli.md): every command with an example; exit codes;
   scheduled audits; the read-only scripts.
 - [Troubleshooting and runbook](docs/operations/troubleshooting-and-runbook.md).

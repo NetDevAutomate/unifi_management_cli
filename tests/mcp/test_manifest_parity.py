@@ -43,7 +43,7 @@ NO_OUTPUT_SCHEMA_ALLOWLIST = frozenset({'snapshot_radio_config', 'optimize_radio
 CLIENT_NAMES = frozenset(
     {'UniFiClient', 'UnifiApiClient', 'NetworkConfig', 'ProtectConfig', 'get_credentials'}
 )
-SAMPLING_PARAMS = frozenset({'interval_seconds', 'samples', 'counter_samples'})
+SAMPLING_PARAMS = frozenset({'interval_seconds', 'sample_seconds', 'samples', 'counter_samples'})
 TOOL_NAME_RE = re.compile(r'^[A-Za-z0-9_.-]{1,128}$')
 PROPERTY_RE = re.compile(r'^[A-Za-z0-9_.-]{1,64}$')
 
@@ -216,7 +216,12 @@ def test_rule9_sampling_tools_are_not_idempotent(name: str) -> None:
 
 
 def test_named_non_idempotent_and_writes_local_entries() -> None:
-    for name in ('get_port_counter_rates', 'diagnose_switch_port', 'check_device_freshness'):
+    for name in (
+        'get_port_counter_rates',
+        'diagnose_switch_port',
+        'check_device_freshness',
+        'audit_ap_room',
+    ):
         assert _meta(name).idempotent is False
     assert _meta('snapshot_radio_config').writes_local is True
 

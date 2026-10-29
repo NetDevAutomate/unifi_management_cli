@@ -227,3 +227,46 @@ tools:
         type: string
         required: true
         description: Absolute path of a .unf backup file on this machine
+
+  audit_ap_room:
+    module: unifi_mapper.diagnostics.ap_room.service
+    handler: audit_ap_room
+    title: Audit AP Room
+    cli: diagnose ap-room
+    credentials: controller
+    idempotent: false
+    description: >-
+      Read-only audit of one exact AP with client/history evidence, optional single-interval
+      sampling and an optional replacement-model comparison. Preserves missing/stale data,
+      history limits, per-feature prerequisites and dated WAN evidence. sample_seconds is
+      0 or 30-180; a sampled call waits once. Never scans RF, runs a speedtest, writes files
+      or changes controller settings.
+    priority: P1
+    tags: [wifi, ap, room, sampling, upgrade, diagnostics, read-only]
+    parameters:
+      ap:
+        type: string
+        required: true
+        description: Exact adopted AP name, MAC or IP
+      history_hours:
+        type: integer
+        description: Requested history window, 1-168 hours; default 24
+      sample_seconds:
+        type: integer
+        description: 0 for snapshot; 30-180 for one shared follow-up sample
+      compare_model:
+        type: string
+        description: Optional exact replacement model from the sourced catalogue
+      include_clients:
+        type: array
+        items: {type: string}
+        description: At most 20 additional exact client MACs
+      price_quote:
+        type: object
+        description: Optional caller quote with decimal amount, currency and date/tax/delivery metadata
+      budget:
+        type: object
+        description: Optional caller budget with decimal amount and currency
+      installation:
+        type: object
+        description: Optional caller replacement identity, firmware, destination and physical setting

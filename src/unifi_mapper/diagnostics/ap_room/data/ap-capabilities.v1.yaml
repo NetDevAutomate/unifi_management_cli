@@ -1,0 +1,106 @@
+version: 1
+entries:
+- model: U6-Pro
+  aliases:
+  - UAP6MP
+  source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+  bands_ghz:
+  - 2.4
+  - 5
+  spatial_streams_by_band:
+  - band_ghz: 2.4
+    streams: 2
+  - band_ghz: 5.0
+    streams: 4
+  ethernet_max_mbps: 1000
+  power_method_label: PoE
+  maximum_device_consumption_w: 13
+  minimum_network_version: 6.0.45
+  advertised_coverage_m2: 140
+  provenance:
+  - field: aliases
+    source_url: controller:adopted-device-model
+    verified_date: '2026-10-29'
+  - field: source_url
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+  - field: bands_ghz
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+  - field: spatial_streams_by_band
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+  - field: ethernet_max_mbps
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+  - field: power_method_label
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+  - field: maximum_device_consumption_w
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+  - field: minimum_network_version
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+  - field: advertised_coverage_m2
+    source_url: https://techspecs.ui.com/unifi/wifi/u6-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f
+- model: U7-Pro
+  source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+  bands_ghz:
+  - 2.4
+  - 5
+  - 6
+  spatial_streams_by_band:
+  - band_ghz: 2.4
+    streams: 2
+  - band_ghz: 5.0
+    streams: 2
+  - band_ghz: 6.0
+    streams: 2
+  ethernet_max_mbps: 2500
+  power_method_label: PoE+
+  maximum_device_consumption_w: 21
+  minimum_network_version: 8.0.28
+  advertised_coverage_m2: 140
+  provenance:
+  - field: source_url
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
+  - field: bands_ghz
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
+  - field: spatial_streams_by_band
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
+  - field: ethernet_max_mbps
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
+  - field: power_method_label
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
+  - field: maximum_device_consumption_w
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
+  - field: minimum_network_version
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
+  - field: advertised_coverage_m2
+    source_url: https://techspecs.ui.com/unifi/wifi/u7-pro
+    verified_date: '2026-10-29'
+    retrieved_text_sha256: 7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498
