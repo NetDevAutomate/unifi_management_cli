@@ -5,6 +5,13 @@ The current release is 0.4.0; only the latest release is supported.
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP `get_device_events` and `get_recent_events`: on a controller that has retired
+  `stat/event` (404) and `list/alarm` (400 `api.err.InvalidObject`), such as Network 11, both
+  sources report `unavailable` and no longer fill `errors` on every call. Other failures of
+  those endpoints are still `error`. (Issue 103.)
+
 ## [0.4.0] - 2026-10-15
 
 ### Breaking

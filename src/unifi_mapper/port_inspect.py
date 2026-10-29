@@ -1301,7 +1301,7 @@ def inspect_port(
     device_id = switch['_id']
 
     details = load_device(client, site, switch)
-    port_table_entries = details.get('port_table', [])
+    port_table_entries = details.get('port_table') or []
     port_table = next((p for p in port_table_entries if p.get('port_idx') == port_idx), {})
     if not port_table:
         raise LookupError(

@@ -489,6 +489,27 @@ def _classify_failure(status: Optional[int]) -> str:
     return 'unavailable' if status in (401, 403, 404) else 'error'
 
 
+def _classify_legacy_failure(fetched: Any) -> str:
+    """Classify a failed ``stat/event`` or ``list/alarm`` read (issue 103).
+
+    Network 11 retired both: ``stat/event`` answers 404 ``api.err.NotFound`` and
+    ``list/alarm`` 400 ``api.err.InvalidObject``. The v2 system log carries that
+    history now, so a retired endpoint is 'unavailable', not a failed read.
+    """
+    if fetched.status == 400 and 'api.err.InvalidObject' in str(fetched.error or ''):
+        return 'unavailable'
+    return _classify_failure(fetched.status)
+
+
+def _fetch_legacy(ctx: Collection, client: Any, path: str, *, section: str, **kwargs: Any) -> Any:
+    """Fetch a legacy source, recording only failures that are not a retired endpoint."""
+    fetched = ctx.fetch(client, path, section=section, record_error=False, **kwargs)
+    if not fetched.ok and _classify_legacy_failure(fetched) == 'error':
+        # ``path`` comes from api_path, so it carries no host, as Collection.fetch records it.
+        ctx.error(section, f'{kwargs.get("method", "GET")} {path}: {fetched.error}')
+    return fetched
+
+
 def _span(result: SourceResult, records: list[dict[str, Any]]) -> None:
     stamps = [t for t in (_record_epoch_ms(r) for r in records) if t is not None]
     if stamps:
@@ -521,13 +542,13 @@ def _read_stat_event(
             '_start': page * STAT_EVENT_PAGE_SIZE,
             '_limit': STAT_EVENT_PAGE_SIZE,
         }
-        fetched = ctx.fetch(
-            client, path, section='events.stat_event', method='POST', json_body=body
+        fetched = _fetch_legacy(
+            ctx, client, path, section='events.stat_event', method='POST', json_body=body
         )
         result.http_status = fetched.status
         if not fetched.ok:
             if page == 0:
-                result.status = _classify_failure(fetched.status)
+                result.status = _classify_legacy_failure(fetched)
             else:
                 result.truncated = True
             result.error = fetched.error
@@ -553,10 +574,12 @@ def _read_stat_event(
 def _read_alarms(client: Any, site: str, ctx: Collection) -> tuple[SourceResult, list[dict]]:
     """Read ``GET list/alarm`` once (the controller does not page it)."""
     result = SourceResult()
-    fetched = ctx.fetch(client, api_path(client, site, 'list/alarm'), section='events.alarms')
+    fetched = _fetch_legacy(
+        ctx, client, api_path(client, site, 'list/alarm'), section='events.alarms'
+    )
     result.http_status = fetched.status
     if not fetched.ok:
-        result.status = _classify_failure(fetched.status)
+        result.status = _classify_legacy_failure(fetched)
         result.error = fetched.error
         return result, []
     records = rows(fetched.data)

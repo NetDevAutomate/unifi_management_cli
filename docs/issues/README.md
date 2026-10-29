@@ -121,3 +121,5 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [103](103-get-device-events-stat-event-404-and-list-alarm-400.md) | `get_device_events` gets HTTP 404 from `stat/event` and HTTP 400 from `list/alarm` on the current controller; only the v2 system log answers | open |
 | [104](104-routeros-tools-have-no-live-account.md) | The RouterOS tools have not been run against a live switch; no env file holds `ROUTEROS_*` credentials | open |
 | [105](105-routeros-review-follow-ups.md) | Review follow-ups for the RouterOS reader and the third-party-switch audit: MAC-proximity membership, `up` missing, test gaps | open, decision needed |
+| [106](106-get-device-details-reads-stat-device-by-id-which-network-11-refuses.md) | `get_device_details` reads `stat/device/{_id}`, which Network 11 refuses (400) for every device; callers without a fallback get no record | open, decision needed |
+| [107](107-stat-sta-on-network-11-has-no-ip-so-a-wired-client-reads-no-address.md) | On Network 11 `stat/sta` has no `ip` for a connected wired client (only `last_ip`), so `inspect_switch_port` reports no address | open |

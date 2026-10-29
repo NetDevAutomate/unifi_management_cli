@@ -199,6 +199,40 @@ def test_system_log_permission_denied_is_unavailable_not_fatal():
     assert any(e.section == 'events.system_log.admin-activity' for e in history.errors)
 
 
+RETIRED_STAT_EVENT = (404, {'meta': {'rc': 'error', 'msg': 'api.err.NotFound'}, 'data': []})
+RETIRED_ALARMS = (400, {'meta': {'rc': 'error', 'msg': 'api.err.InvalidObject'}, 'data': []})
+
+
+def test_legacy_sources_a_current_controller_retired_are_unavailable_not_errors():
+    """Issue 103: Network 11 answers stat/event 404 and list/alarm 400 InvalidObject.
+
+    Both are the controller saying the endpoint is gone, not a failed read: each source
+    reports unavailable with its status and reason, and neither lands in ``errors``.
+    """
+    client, _ = _client(events=RETIRED_STAT_EVENT, alarms=RETIRED_ALARMS)
+    history = _events(client)
+    assert history.sources.stat_event.status == 'unavailable'
+    assert history.sources.stat_event.http_status == 404
+    assert history.sources.alarms.status == 'unavailable'
+    assert history.sources.alarms.http_status == 400
+    assert 'InvalidObject' in (history.sources.alarms.error or '')
+    assert not [e for e in history.errors if e.section in ('events.stat_event', 'events.alarms')]
+    assert history.sources.system_log['device-alert'].status == 'ok'
+
+
+def test_a_legacy_source_that_fails_another_way_is_still_an_error():
+    """A 400 without InvalidObject, or a 500, is a failed read and is recorded."""
+    client, _ = _client(
+        events=(500, {'meta': {'rc': 'error', 'msg': 'boom'}}),
+        alarms=(400, {'meta': {'rc': 'error', 'msg': 'api.err.Invalid'}}),
+    )
+    history = _events(client)
+    assert history.sources.stat_event.status == 'error'
+    assert history.sources.alarms.status == 'error'
+    sections = {e.section for e in history.errors}
+    assert {'events.stat_event', 'events.alarms'} <= sections
+
+
 def test_max_events_keeps_the_newest():
     client, _ = _client(events=paged_events(_many_events(50)))
     history = _events(client, max_events=10)

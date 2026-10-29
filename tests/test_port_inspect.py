@@ -375,6 +375,33 @@ def test_load_device_prefers_a_per_device_record_with_a_port_table():
     c.get_device_details.assert_not_called()
 
 
+
+
+def test_inspect_port_falls_back_to_the_device_list_record():
+    """Issue 102: a stub from the per-device read falls back to the device-list record.
+
+    On Network 11 ``stat/device/{_id}`` answers 400 for every device, so
+    ``get_device_details`` returns a stub. The record ``resolve_switch`` returned
+    from the device list still carries the port table.
+    """
+    switch = {
+        '_id': 'x',
+        'name': 's',
+        'model': 'm',
+        'mac': 'aa:bb:cc:dd:ee:ff',
+        'type': 'usw',
+        'port_table': [{'port_idx': 1}, {'port_idx': 7, 'up': True}],
+    }
+    c = MagicMock()
+    c.get_device_details.return_value = {'_id': 'x', 'name': 's'}
+    c.get_lldp_info.return_value = {}
+    c.get_devices.return_value = {'data': [switch]}
+    c.session.get.return_value.json.return_value = {'data': []}
+    result = inspect_port(c, 'default', switch, 7)
+    assert result.port_idx == 7
+    assert result.up is True
+
+
 # ---------------------------------------------------------------------------
 # _compute_freshness
 # ---------------------------------------------------------------------------
