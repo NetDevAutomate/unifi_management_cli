@@ -148,9 +148,7 @@ def _checks(view: LinkView, expectation: LinkExpectation) -> list[CheckResult]:
         )
     if expectation.untagged_vlans is not None:
         checks.append(
-            _vlan_check(
-                'untagged_vlans', expectation.untagged_vlans, view.untagged_vlans(), view
-            )
+            _vlan_check('untagged_vlans', expectation.untagged_vlans, view.untagged_vlans(), view)
         )
     if expectation.stp_role is not None:
         checks.append(_compare('stp_role', expectation.stp_role, view.stp_role))
@@ -218,9 +216,7 @@ def _rate_note(view: LinkView, expected: int) -> Optional[str]:
     return None
 
 
-def _vlan_check(
-    name: str, expected: list[int], observed: set[int], view: LinkView
-) -> CheckResult:
+def _vlan_check(name: str, expected: list[int], observed: set[int], view: LinkView) -> CheckResult:
     missing = sorted(set(expected) - observed)
     note = None
     if missing:

@@ -260,8 +260,16 @@ def audit_third_party_switch_from_data(
             evidence = 'lldp' if via_lldp else ('client' if member_client else 'last_connection')
             report.facing_ports.append(
                 _facing_port(
-                    device, name, dev_mac, port, idx, neighbours.get(idx), evidence,
-                    profiles_by_id, networks_by_id, [m for m in on_port if m not in members],
+                    device,
+                    name,
+                    dev_mac,
+                    port,
+                    idx,
+                    neighbours.get(idx),
+                    evidence,
+                    profiles_by_id,
+                    networks_by_id,
+                    [m for m in on_port if m not in members],
                 )
             )
 
@@ -464,9 +472,10 @@ def _facing_port(
         for network_id, network in networks_by_id.items():
             if network_id in excluded or network_id == settings.native_network_id:
                 continue
-            if network.get('purpose') in ('corporate', 'guest', 'vlan-only') and network.get(
-                'vlan'
-            ) is not None:
+            if (
+                network.get('purpose') in ('corporate', 'guest', 'vlan-only')
+                and network.get('vlan') is not None
+            ):
                 tagged.append(_network_ref(network_id, networks_by_id))
     media = str(port.get('media')) if port.get('media') else None
     return FacingPort(
@@ -587,9 +596,7 @@ def _findings(report: ThirdPartySwitchReport) -> list[SwitchFinding]:
             )
         )
 
-    natives = {
-        (p.native_network.name, p.native_network.vlan) for p in uplinks if p.native_network
-    }
+    natives = {(p.native_network.name, p.native_network.vlan) for p in uplinks if p.native_network}
     if len(natives) > 1:
         out.append(
             SwitchFinding(
@@ -608,7 +615,7 @@ def _findings(report: ThirdPartySwitchReport) -> list[SwitchFinding]:
                 recommendation=(
                     'Give every uplink to the switch the same native network and the same tagged '
                     'set, and make the switch tag everything else. If one of these ports is a '
-                    'management-only port outside the switch\'s bridge, it is not a second path '
+                    "management-only port outside the switch's bridge, it is not a second path "
                     'and this does not apply to it.'
                 ),
             )

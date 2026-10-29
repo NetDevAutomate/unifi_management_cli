@@ -337,9 +337,7 @@ def collect_overview(
     identity_row = _first(
         _section(overview, 'system/identity', lambda: client.get('system/identity'))
     )
-    resource = _first(
-        _section(overview, 'system/resource', lambda: client.get('system/resource'))
-    )
+    resource = _first(_section(overview, 'system/resource', lambda: client.get('system/resource')))
     board = _first(
         _section(overview, 'system/routerboard', lambda: client.get('system/routerboard'))
     )

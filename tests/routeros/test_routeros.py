@@ -413,11 +413,18 @@ def test_verify_links_passes_when_every_declared_field_matches() -> None:
             bridge='bridge',
         ),
         LinkExpectation(
-            interface='ether2', description='NAS eth0', rate_mbps=10000, pvid=1,
-            untagged_vlans=[1], hosts_include=[NAS_NIC_A.upper()],
+            interface='ether2',
+            description='NAS eth0',
+            rate_mbps=10000,
+            pvid=1,
+            untagged_vlans=[1],
+            hosts_include=[NAS_NIC_A.upper()],
         ),
         LinkExpectation(
-            interface='ether5', description='management', rate_mbps=1000, running=True,
+            interface='ether5',
+            description='management',
+            rate_mbps=1000,
+            running=True,
             peer_mac=MGMT_PEER,
         ),
     ]
@@ -435,8 +442,13 @@ def test_verify_links_passes_when_every_declared_field_matches() -> None:
 def test_verify_links_explains_a_slow_link_and_a_wrong_vlan() -> None:
     expectations = [
         LinkExpectation(
-            interface='ether3', description='NAS eth1', rate_mbps=10000, pvid=255,
-            untagged_vlans=[255], tagged_vlans=[1], hosts_include=[NAS_NIC_B, NAS_NIC_A],
+            interface='ether3',
+            description='NAS eth1',
+            rate_mbps=10000,
+            pvid=255,
+            untagged_vlans=[255],
+            tagged_vlans=[1],
+            hosts_include=[NAS_NIC_B, NAS_NIC_A],
         ),
     ]
     result = verify_links(_overview(), expectations)

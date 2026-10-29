@@ -76,8 +76,17 @@ def _switch(mac: str, name: str, ports: list[dict], lldp: list[dict] | None = No
     }
 
 
-def _port(idx: int, profile: str, *, up: bool = True, speed: int = 10000, media: str = '10GE',
-          last_mac: str | None = None, name: str | None = None, **extra) -> dict:
+def _port(
+    idx: int,
+    profile: str,
+    *,
+    up: bool = True,
+    speed: int = 10000,
+    media: str = '10GE',
+    last_mac: str | None = None,
+    name: str | None = None,
+    **extra,
+) -> dict:
     p = {
         'port_idx': idx,
         'name': name or f'Port {idx}',
@@ -126,8 +135,14 @@ def _devices() -> list[dict]:
             OLD_ROOM,
             'Old Room Switch',
             [
-                _port(3, 'prof-mgmt-access', up=False, media='2P5GE', last_mac=CRS,
-                      name='MikroTik management'),
+                _port(
+                    3,
+                    'prof-mgmt-access',
+                    up=False,
+                    media='2P5GE',
+                    last_mac=CRS,
+                    name='MikroTik management',
+                ),
                 _port(5, 'prof-home-10g', up=False, media='2P5GE'),
             ],
         ),
@@ -139,21 +154,55 @@ def _clients() -> list[dict]:
         # The switch's own client record is STALE: stat/sta still places it on the old
         # room's down port 5 while LLDP shows it live on Aggregation A. Real controller
         # behaviour after a move; the audit must trust LLDP, not the placement.
-        {'mac': CRS, 'hostname': 'stale-laptop-alias', 'sw_mac': OLD_ROOM, 'sw_port': 5,
-         'ip': '192.0.2.251', 'oui': 'MikroTik', 'network': 'Mgmt', 'vlan': 255},
-        {'mac': CRS_MGMT, 'name': 'CRS management', 'sw_mac': POE, 'sw_port': 5,
-         'fixed_ip': '192.0.2.252', 'oui': 'MikroTik'},
+        {
+            'mac': CRS,
+            'hostname': 'stale-laptop-alias',
+            'sw_mac': OLD_ROOM,
+            'sw_port': 5,
+            'ip': '192.0.2.251',
+            'oui': 'MikroTik',
+            'network': 'Mgmt',
+            'vlan': 255,
+        },
+        {
+            'mac': CRS_MGMT,
+            'name': 'CRS management',
+            'sw_mac': POE,
+            'sw_port': 5,
+            'fixed_ip': '192.0.2.252',
+            'oui': 'MikroTik',
+        },
         # Behind the switch: the controller models it as an unmanaged node.
-        {'mac': NAS_A, 'hostname': 'nas-01', 'sw_mac': CRS, 'sw_port': None, 'ip': '192.0.2.51',
-         'network': 'Home', 'wired_rate_mbps': 10000},
+        {
+            'mac': NAS_A,
+            'hostname': 'nas-01',
+            'sw_mac': CRS,
+            'sw_port': None,
+            'ip': '192.0.2.51',
+            'network': 'Home',
+            'wired_rate_mbps': 10000,
+        },
         # Also stale on the old room's down port, next to the switch itself.
-        {'mac': NAS_B, 'hostname': 'nas-01', 'sw_mac': OLD_ROOM, 'sw_port': 5, 'ip': None,
-         'network_id': 'net-mgmt', 'vlan': 255, 'wired_rate_mbps': 10000},
+        {
+            'mac': NAS_B,
+            'hostname': 'nas-01',
+            'sw_mac': OLD_ROOM,
+            'sw_port': 5,
+            'ip': None,
+            'network_id': 'net-mgmt',
+            'vlan': 255,
+            'wired_rate_mbps': 10000,
+        },
         # Unrelated: a laptop on a live port of another switch.
         {'mac': LAPTOP, 'hostname': 'laptop', 'sw_mac': XG_B, 'sw_port': 1},
         # Another MikroTik elsewhere with the same OUI: must not become a member.
-        {'mac': OTHER_MIKROTIK, 'hostname': 'hap-upstairs', 'sw_mac': XG_B, 'sw_port': 1,
-         'oui': 'MikroTik'},
+        {
+            'mac': OTHER_MIKROTIK,
+            'hostname': 'hap-upstairs',
+            'sw_mac': XG_B,
+            'sw_port': 1,
+            'oui': 'MikroTik',
+        },
     ]
 
 
