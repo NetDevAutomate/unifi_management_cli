@@ -208,3 +208,56 @@ def test_plan_store_rejects_ids_that_escape_the_directory(tmp_path: Path) -> Non
     store = PortPlanStore(tmp_path)
     with pytest.raises(ValueError, match='plan id'):
         store.load('../etc/passwd')
+
+
+# --- resolve_network --------------------------------------------------------------------
+
+
+def _networks_with_vpn_and_wan() -> list[dict]:
+    """A real controller's networkconf: VPN servers and WANs have no VLAN and read as 1."""
+    from tests.ports.conftest import NETWORKS
+
+    return [
+        *NETWORKS,
+        {'_id': 'net-wg1', 'name': 'WireGuard Server 1', 'purpose': 'remote-user-vpn'},
+        {'_id': 'net-wg2', 'name': 'WireGuard Server 2', 'purpose': 'remote-user-vpn'},
+        {'_id': 'net-wan', 'name': 'Zen', 'purpose': 'wan'},
+        {
+            '_id': 'net-isp',
+            'name': 'BT ISP',
+            'purpose': 'vlan-only',
+            'vlan_enabled': True,
+            'vlan': 101,
+        },
+    ]
+
+
+def test_resolve_network_by_vid_1_ignores_vpn_and_wan_networks() -> None:
+    """Found live: five remote-user-vpn networks also read as VLAN 1, so '1' was ambiguous."""
+    from unifi_mapper.ports.planner import resolve_network
+
+    assert resolve_network(_networks_with_vpn_and_wan(), '1')['name'] == 'Home LAN'
+
+
+def test_resolve_network_by_vid_matches_vlan_only_networks() -> None:
+    from unifi_mapper.ports.planner import resolve_network
+
+    assert resolve_network(_networks_with_vpn_and_wan(), '101')['name'] == 'BT ISP'
+
+
+def test_resolve_network_by_vid_is_still_ambiguous_between_two_switched_networks() -> None:
+    from unifi_mapper.core.utils.errors import ToolError
+    from unifi_mapper.ports.planner import resolve_network
+
+    nets = _networks_with_vpn_and_wan()
+    nets.append(
+        {
+            '_id': 'net-dup',
+            'name': 'Other 255',
+            'purpose': 'corporate',
+            'vlan_enabled': True,
+            'vlan': 255,
+        }
+    )
+    with pytest.raises(ToolError, match='255'):
+        resolve_network(nets, '255')

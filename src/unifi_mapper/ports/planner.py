@@ -29,6 +29,10 @@ from unifi_mapper.ports.profiles import (
 PORT_NOT_FOUND = 'PORT_NOT_FOUND'
 PROFILE_NOT_FOUND = 'PROFILE_NOT_FOUND'
 NETWORK_NOT_FOUND = 'NETWORK_NOT_FOUND'
+
+#: ``purpose`` values of networks a switch port can carry natively or tagged. VPN servers
+#: (``remote-user-vpn``, ``site-vpn``) and WANs have no VLAN of their own.
+SWITCHED_PURPOSES = frozenset({'corporate', 'vlan-only', 'guest'})
 INVALID_PARAMETERS = 'INVALID_PARAMETERS'
 
 
@@ -65,7 +69,11 @@ def resolve_network(networks: list[dict[str, Any]], ref: str) -> dict[str, Any]:
             return n
     if text.isdigit():
         vid = int(text)
-        matches = [n for n in networks if network_vlan(n) == vid and n.get('purpose') != 'wan']
+        # Only networks a switch port can carry. VPN servers and WANs have no VLAN and would
+        # otherwise all read as VLAN 1 beside the untagged default network (found live).
+        matches = [
+            n for n in networks if network_vlan(n) == vid and n.get('purpose') in SWITCHED_PURPOSES
+        ]
         if len(matches) == 1:
             return matches[0]
     lowered = text.lower()
