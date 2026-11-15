@@ -58,6 +58,7 @@ MANIFEST_KEYS: dict[str, type | tuple[type, ...]] = {
     'cli': str,
     'cli_gap': str,
     'active_probe': bool,
+    'plan_bound': bool,
 }
 
 
@@ -164,6 +165,11 @@ class ToolMetadata:
     # Runs a command on the gateway over SSH (issue 092): held back from every MCP surface
     # unless the server starts with UNIFI_MCP_ALLOW_ACTIVE_PROBES=1. Never beside mutates.
     active_probe: bool = False
+    # Its only write-shaping argument is the id of a stored, human-reviewed plan, and the
+    # server asks the human (elicitation) before writing (write-policy council 2026-11-15,
+    # issue 019). Always beside mutates; the catalog never builds it; registered as a real
+    # tool only when the server starts with UNIFI_MCP_ALLOW_PORT_WRITES=1.
+    plan_bound: bool = False
 
     def __post_init__(self) -> None:
         """Fill the default title."""
@@ -183,7 +189,8 @@ def _check_entry(tool_name: str, tool_data: Any) -> tuple[dict[str, Any], list[s
 
     Raises:
         ManifestError: The entry is not a mapping, lacks ``module``, a value has the
-            wrong type, or it sets both ``active_probe`` and ``mutates``.
+            wrong type, it sets both ``active_probe`` and ``mutates``, or it sets
+            ``plan_bound`` without ``mutates``.
     """
     if not isinstance(tool_name, str) or not tool_name:
         raise ManifestError(f'tool name {tool_name!r} is not a non-empty string')
@@ -209,6 +216,8 @@ def _check_entry(tool_name: str, tool_data: Any) -> tuple[dict[str, Any], list[s
         )
     if tool_data.get('active_probe') and tool_data.get('mutates'):
         raise ManifestError(f'{tool_name}: active_probe and mutates cannot both be true')
+    if tool_data.get('plan_bound') and not tool_data.get('mutates'):
+        raise ManifestError(f'{tool_name}: plan_bound requires mutates: true')
     return tool_data, unknown
 
 
@@ -430,6 +439,7 @@ class ToolRegistry:
                 cli=entry.get('cli', ''),
                 cli_gap=entry.get('cli_gap', ''),
                 active_probe=entry.get('active_probe', False),
+                plan_bound=entry.get('plan_bound', False),
             )
             if metadata.active_probe and not self._active_probes:
                 self._held[tool_name] = metadata

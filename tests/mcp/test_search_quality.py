@@ -62,7 +62,12 @@ def test_summary_results_mark_the_mutating_tools(shipped: ToolRegistry) -> None:
     summary = {r['name']: r for r in shipped.search()}
     full = {r['name']: r for r in shipped.search(detail_level='full')}
     mutating = {name for name, r in full.items() if r['mutates']}
-    assert mutating == {'apply_stp_changes', 'apply_radio_optimization', 'restore_radio_config'}
+    assert mutating == {
+        'apply_stp_changes',
+        'apply_radio_optimization',
+        'restore_radio_config',
+        'apply_port_plan',
+    }
     for name, result in summary.items():
         if name in mutating:
             assert set(result) == {'name', 'description', 'mutates'} and result['mutates'] is True

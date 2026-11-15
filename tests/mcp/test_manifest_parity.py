@@ -13,6 +13,7 @@ import pytest
 import re
 import typing
 import yaml
+from mcp.server.fastmcp.utilities.context_injection import find_context_parameter
 from pathlib import Path
 from pydantic import BaseModel
 from typing import Any
@@ -82,11 +83,16 @@ def _handler(meta: ToolMetadata) -> Any:
 
 
 def _signature(meta: ToolMetadata) -> dict[str, inspect.Parameter]:
-    params = inspect.signature(_handler(meta), eval_str=True).parameters
+    # The FastMCP Context parameter is injected by the server, never a tool argument, so a
+    # plan-bound handler that asks the human through elicitation declares every other one.
+    handler = _handler(meta)
+    context_param = find_context_parameter(handler)
+    params = inspect.signature(handler, eval_str=True).parameters
     return {
         n: p
         for n, p in params.items()
         if p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+        and n != context_param
     }
 
 
