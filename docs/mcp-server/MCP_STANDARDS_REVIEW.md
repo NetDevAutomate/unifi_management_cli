@@ -97,9 +97,9 @@ C4Container
 
 ## Verification
 
-- Registry: 99 tools in 8 categories; 3 mutating, 11 pipeline, 85 on the direct catalog.
-- `unifi-mcp --check` (offline): `tool_count` 99; `listed_tools` 4 on `discovery`, 89 on
-  `direct`. The 89 are the 85 direct catalog tools plus the 4 meta-tools.
+- Registry: 102 tools in 9 categories; 4 mutating, 11 pipeline, 87 on the direct catalog.
+- `unifi-mcp --check` (offline): `tool_count` 102; `listed_tools` 4 on `discovery`, 91 on
+  `direct`. The 91 are the 87 direct catalog tools plus the 4 meta-tools.
 - Offline suite at `d6a4aaa`: 2964 passed, 3 skipped (the three `slow`-marked packaging tests,
   two of which are also `network`-marked). With the slow tests opted in,
   `uv run pytest --run-slow tests/mcp/test_packaging.py`: 4 passed.
@@ -110,7 +110,7 @@ C4Container
   `tests/test_docs_consistency.py` now fails when a documented MCP count stops matching the
   registry.
 - Re-checked offline at `89c000a` (2026-10-05), after the 0.2.0 port (A14, A18, D4 and D5 above
-  describe it): 99 tools in 8 categories; `unifi-mcp --check` lists 4 on `discovery` and 89 on
+  describe it): 102 tools in 9 categories; `unifi-mcp --check` lists 4 on `discovery` and 91 on
   `direct`, and reports the call log (`call_audit`); the suite has 4084 passed, 5 skipped (the
   three `slow` packaging tests and two privacy guards that need captures, none in
   `tests/network`).

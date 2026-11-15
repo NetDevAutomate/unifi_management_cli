@@ -5,6 +5,43 @@ The current release is 0.4.0; only the latest release is supported.
 
 ## [Unreleased]
 
+### Added
+
+- One controller write over MCP, behind an opt-in and a human confirmation, decided by the
+  2026-11-15 write-policy council (issue 019, which records the decision; the brief, seats and
+  arbitration are in the `trunk-port` repository at
+  `docs/council/2026-11-15-mcp-write-policy/`). New `ports` category with three tools:
+  `list_port_profiles` (every `rest/portconf` record summarised, with the name the naming
+  standard would give it), `plan_port_change` (reads the switch, computes the whole
+  `port_overrides` array after moving one port to a profile, saves a plan under
+  `~/.local/state/unifi_management_cli/port-plans/` and returns the diff; `writes_local`), and
+  `apply_port_plan(plan_id)`, the plan-bound write. `apply_port_plan` is `mutates: true` and
+  `plan_bound: true` (a new manifest key that requires `mutates`); the catalog never builds it
+  and `execute_tool` refuses it (`PORT_WRITES_DISABLED` off, `PLAN_BOUND_DIRECT_ONLY` on). With
+  `UNIFI_MCP_ALLOW_PORT_WRITES=1` (exactly `1`; any other value stops the server, like
+  `UNIFI_MCP_ALLOW_ACTIVE_PROBES`) it is registered as a real tool on both surfaces, and the
+  server asks the human through MCP elicitation (switch, port, profile, held flag, the
+  whole-array diff, the rollback command) before writing. Gates, in order, each with zero
+  writes: `PLAN_NOT_FOUND`, `PLAN_ALREADY_USED`, `HELD_CONFIG_BLOCKED`, `ELICITATION_UNAVAILABLE`,
+  `APPLY_DECLINED`, `PLAN_STALE`; then one `PUT` on a fresh client built from explicit
+  credentials (never the shared read-only one), a re-read and `VERIFY_FAILED`, a line in
+  `~/.local/state/unifi_management_cli/port-writes.jsonl`, and a saved rollback plan.
+- `UNIFI_HELD_PORTS` (config file): `<switch>:<port>` pairs no plan may change unless made with
+  `allow_held`; the hold is data the gate enforces, not prose.
+- CLI twins sharing the plan store: `ports profiles`, `ports plan SWITCH PORT (--profile ID |
+  --native NET --tagged NET,NET) [--allow-held]`, `ports apply --plan ID [--yes]` (prints the
+  summary and asks; exit 3 when declined or when stdin is not a terminal and `--yes` was not
+  given) and `ports plans [list|show ID]`. The CLI is the recovery path when a port change cuts
+  the agent's own connection.
+- `unifi-mcp --check` reports `port_writes`; the server logs at start whether `apply_port_plan`
+  is registered; the server instructions name the exception.
+
+### Changed
+
+- The MCP control boundary now reads "no write over MCP, with one plan-bound exception";
+  `search_tools`, `get_tool_info` and the guide's index show `apply_port_plan` as mutating.
+  Registered tools: 102 in 9 categories (87 on the direct surface, 88 with port writes on).
+
 ## [0.4.0] - 2026-10-15
 
 ### Breaking

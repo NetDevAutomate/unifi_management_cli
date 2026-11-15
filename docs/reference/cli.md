@@ -373,6 +373,44 @@ alongside the ports that share the same value, rather than decoded by guesswork.
 rates are withheld when the device did not inform between samples, since a stale snapshot
 would read as zero errors.
 
+## Port Profile Change (plan, confirm, apply)
+
+```bash
+# Every port profile: forward mode, native and tagged VLANs, how many ports use it, its id
+unifi-mapper ports profiles
+
+# Plan moving one port to an existing profile by id; writes a plan file, changes nothing
+unifi-mapper ports plan "Office Flex XG" 4 --profile 5f1e2d3c4b5a697887766554
+
+# ...or describe a trunk: an existing profile with the standard name is reused, else one is created
+unifi-mapper ports plan "Office Flex XG" 4 --native "Home LAN" --tagged 10,255
+
+# Review the plan (its whole port_overrides diff), then apply it; asks before writing
+unifi-mapper ports plans show port-20260115T101500-1a2b
+unifi-mapper ports apply --plan port-20260115T101500-1a2b
+
+# Every stored plan and its status
+unifi-mapper ports plans
+```
+
+This is the one controller write that also exists as an MCP tool, decided by the 2026-11-15
+write-policy council ([issue 019](../issues/019-write-capable-cli-ideas.md)). Authority
+attaches to the **plan**, not to arguments: `ports plan` reads the switch, computes the whole
+`port_overrides` array after the change and saves it under
+`~/.local/state/unifi_management_cli/port-plans/` with a fingerprint of the array it read.
+`ports apply` prints the plan's summary and asks `Apply? [y/N]` (`--yes` skips the question; with
+no terminal and no `--yes` it exits 3 and writes nothing), then refuses with zero writes when the
+plan is unknown or already used, when the port is listed in `UNIFI_HELD_PORTS` and the plan was
+not made with `--allow-held`, or when the device's overrides no longer match the fingerprint
+(`PLAN_STALE`). It then sends one `PUT`, re-reads and verifies, appends to
+`~/.local/state/unifi_management_cli/port-writes.jsonl`, and saves a rollback plan whose apply
+command it prints. The MCP server shares the plan store, so a plan an agent made with
+`plan_port_change` applies from here, which is the recovery path if the port change cut the
+agent's own connection.
+
+`UNIFI_HELD_PORTS` in the config file names ports no plan may change without saying so:
+`<switch>:<port>` pairs, comma-separated, where `<switch>` is a MAC or the device name.
+
 ## Fleet Audits (read-only)
 
 ```bash
@@ -523,6 +561,10 @@ Every command on the `unifi-mapper` entry point. All are read-only unless noted.
 | `ports events` | Events, alarms, system log and admin audit for a device, port or client |
 | `ports counters` | Sample a port's error counters: per-minute rates with a trust verdict, baselines and recorded history |
 | `ports diagnose` | JSON evidence bundle for one port, with a request audit (for vendor tickets) |
+| `ports profiles` | Every port profile: forward mode, native and tagged VLANs, ports using it, id |
+| `ports plan` | Plan moving one port to a profile (`--profile ID`, or `--native NET --tagged NET,NET`); writes a plan file only |
+| `ports apply` | Apply a stored port plan after confirming (`--yes` skips the prompt; exit 3 when declined or no terminal) |
+| `ports plans` | List the stored port plans, or `show PLAN_ID` with its diff |
 | `analyze ip-conflicts` | Addresses claimed by more than one client, with each client's connection and VLAN |
 | `analyze storms` | Broadcast and multicast storms and high-risk ports from per-port packet counters |
 | `analyze mac-table` | Flapping MACs, access ports learning too many MACs, and MAC-learning alerts |
@@ -617,6 +659,7 @@ Exit codes, across the commands:
 | 0 | Done; a diagnosis found no fault |
 | 1 | An error, reported as one line on stderr (a traceback only with `--debug`, without local variables): a failed read or connection, missing data, or a value a command checks once it runs, such as a `gateway` probe's URL, hostname or interface, or a `diagnose bandwidth` target. Some diagnoses (`diagnose client-connectivity`, for example) also exit 1 when they find a fault or a check could not run |
 | 2 | A usage error, before anything is read: an unknown option, a value outside an option's stated range, a file option naming a directory, an `--output` that can't be written; or an invalid path or value given to a command that contacts nothing (`backup verify`, `diagnose wan-history`, the `vlan-traffic` readers) or to `controller events`' window. Also a check that failed: the validating commands (`analyze port-profiles`, `mtu`, `vlan-coverage`, `uplink-transparency`, `power-budget`, `link-speeds` and `port-profile-usage`, `diagnose all` and `inter-vlan`, `stp drift` and `validate-10g`) exit 2 when their validation fails, `stp apply` and `stp rollback` when a change failed, and `diagnose ap-health` when `--essid` names an SSID the target's 2.4 GHz radio does not carry (after the discovery read, before any sample) or when the printed report could not be written to `--output` |
+| 3 | A confirmation was declined or could not be asked for: `ports apply` without `--yes` when the answer was not `y`, or when stdin is not a terminal (nothing was written) |
 | 130 | Interrupted with Ctrl-C after a partial report was printed (`diagnose ap-health`) |
 
 > Invoke commands through the installed `unifi-mapper` script. `uv run python -m

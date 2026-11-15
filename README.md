@@ -15,7 +15,7 @@ What it is good at:
   priority placement, single-uplink switches, DHCP pool use.
 - **Port names from LLDP**: preview the names a switch's ports should carry, then write them
   only when you say so.
-- **An MCP server** with 85 read-only tools, so Claude, Codex or any MCP client can answer
+- **An MCP server** with 87 read-only tools, so Claude, Codex or any MCP client can answer
   "why is my phone slow?" against your own controller.
 
 ## Safety model
@@ -168,15 +168,25 @@ reads, and the port-naming write is opt-in.
 
 ## MCP server
 
-`unifi-mcp` serves the tool catalog over stdio. The catalog holds 99 entries in 8 categories:
-85 are read-only tools a client can call, 11 are pipeline steps that pass in-process objects
-between those tools, and 3 are the CLI's write operations, which the server refuses to run. By
-default a client sees 4 discovery meta-tools (`search_tools`, `get_tool_info`,
-`list_categories`, `execute_tool`); with `UNIFI_MCP_TOOL_SURFACE=direct` it sees those 4 plus
-the 85 tools, 89 in all. It reads the same config file. Results flow to the AI host you connect
-it to, so the same "reports are sensitive" rule applies. Every read-only CLI command has an MCP
-tool or a recorded reason (the SSH probes and the long-running AP sampler are CLI-only by
-decision); a test enforces it, so the two surfaces cannot drift apart silently.
+`unifi-mcp` serves the tool catalog over stdio. The catalog holds 102 entries in 9 categories:
+87 are read-only tools a client can call, 11 are pipeline steps that pass in-process objects
+between those tools, and 4 are write operations, which the server refuses to run with one
+exception below. By default a client sees 4 discovery meta-tools (`search_tools`,
+`get_tool_info`, `list_categories`, `execute_tool`); with `UNIFI_MCP_TOOL_SURFACE=direct` it
+sees those 4 plus the 87 tools, 91 in all. It reads the same config file. Results flow to the
+AI host you connect it to, so the same "reports are sensitive" rule applies. Every read-only
+CLI command has an MCP tool or a recorded reason (the SSH probes and the long-running AP
+sampler are CLI-only by decision); a test enforces it, so the two surfaces cannot drift apart
+silently.
+
+Two opt-ins, each read once at start and each refusing to start on any value but exactly `1`:
+`UNIFI_MCP_ALLOW_ACTIVE_PROBES=1` lists the four tools that run `ping`, `traceroute` or
+`nslookup` on the gateway over SSH, and `UNIFI_MCP_ALLOW_PORT_WRITES=1` registers
+`apply_port_plan`, the one controller write the server can make: it applies a plan
+`plan_port_change` wrote for a single switch port's profile, and only after asking you to
+confirm through the MCP client (the 2026-11-15 write-policy decision in
+[issue 019](docs/issues/019-write-capable-cli-ideas.md)). The same plan applies from a
+terminal with `unifi-mapper ports apply --plan ID`.
 
 > [!WARNING]
 > `unifi-mcp` on PyPI is an unrelated third-party package. Always run this one from the

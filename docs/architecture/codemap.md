@@ -80,7 +80,7 @@ The UniFi Management CLI is a Python package (`unifi_mapper`) that provides thre
 
 1. **CLI tools** - argparse and Typer-based command-line interfaces for network operators
 2. **Analysis and diagnostics tools** - 54 analysis modules plus the diagnostics, discovery and connectivity packages
-3. **MCP server** - A FastMCP server that exposes 99 registered tools to AI agents via the Model Context Protocol, all of them read-only against the controller
+3. **MCP server** - A FastMCP server that exposes 102 registered tools to AI agents via the Model Context Protocol, all of them read-only against the controller
 
 The codebase contains two generations of API client code. The legacy synchronous path (`api_client.py`, `port_mapper.py`, `run_methods.py`) handles the original port-mapping workflow. The modern async path (`core/utils/client.py`, `network/client.py`, `protect/client.py`) serves the analysis, network control, and Protect integration packages.
 
@@ -412,7 +412,7 @@ AsyncClient --> Errors
 
 ### 5.2 `typer_cli.py`
 
-**Purpose.** The `unifi-mapper` console script: a Typer + Rich CLI over the port-mapping logic and the analysis packages. Registers the top-level commands (`discover`, `diagram`, `verify`, `capabilities`, `version`, `install-completions`) and the `find`, `analyze`, `diagnose`, `inventory`, `stp`, `radio`, `ports`, `controller`, `backup`, `gateway`, `vlan-traffic` and `routeros` groups, 101 commands in all.
+**Purpose.** The `unifi-mapper` console script: a Typer + Rich CLI over the port-mapping logic and the analysis packages. Registers the top-level commands (`discover`, `diagram`, `verify`, `capabilities`, `version`, `install-completions`) and the `find`, `analyze`, `diagnose`, `inventory`, `stp`, `radio`, `ports`, `controller`, `backup`, `gateway`, `vlan-traffic` and `routeros` groups, 105 commands in all.
 
 **Key objects.**
 

@@ -1382,7 +1382,7 @@ sensor.back_door_sensor_battery
 
 ### Description
 
-The MCP (Model Context Protocol) server exposes the toolkit's 99 tools to AI assistants (every one it runs is read-only against the controller). When connected to an MCP client such as kiro-cli, Claude Code or Claude Desktop, you can ask natural-language questions about your network and the assistant calls the appropriate tools. On the default discovery surface the AI calls `search_tools` first, then `execute_tool`; with `UNIFI_MCP_TOOL_SURFACE=direct` it calls tools by name.
+The MCP (Model Context Protocol) server exposes the toolkit's 102 tools to AI assistants (every one it runs is read-only against the controller). When connected to an MCP client such as kiro-cli, Claude Code or Claude Desktop, you can ask natural-language questions about your network and the assistant calls the appropriate tools. On the default discovery surface the AI calls `search_tools` first, then `execute_tool`; with `UNIFI_MCP_TOOL_SURFACE=direct` it calls tools by name.
 
 ### Prerequisites
 
@@ -1460,7 +1460,7 @@ execute_tool("detect_ip_conflicts", {})
 | `get_tool_info` | Get full parameter details for a specific tool |
 | `execute_tool` | Run a read-only tool by name (mutating tools are refused) |
 
-### Tool Categories Reference (99 registered tools)
+### Tool Categories Reference (102 registered tools)
 
 | Category | Count | Tools |
 |----------|-------|-------|
@@ -1472,6 +1472,7 @@ execute_tool("detect_ip_conflicts", {})
 | connectivity | 4 | `firewall_check`, `path_analysis`, `check_inter_vlan_routing`, `traceroute` |
 | network | 6 | `get_firewall_zones`, `get_firewall_policies`, `get_acl_rules`, `get_dns_policies`, `get_clients`, `get_networks` |
 | protect | 5 | `get_cameras`, `get_nvr_info`, `get_sensors`, `get_lights`, `get_doorbells` |
+| ports | 3 | `list_port_profiles`, `plan_port_change`, `apply_port_plan` (the one plan-bound write; registered only with `UNIFI_MCP_ALLOW_PORT_WRITES=1`, and it asks you to confirm first) |
 
 Plus 4 meta-tools: `search_tools`, `list_categories`, `get_tool_info`, `execute_tool`. See the [MCP server guide](../mcp-server/MCP_SERVER_GUIDE.md) for the direct surface, errors and environment.
 
@@ -2029,7 +2030,7 @@ flowchart TB
 | `port_mapper.py` | Traditional port mapping (LLDP to port name) |
 | `smart_port_mapper.py` | SmartPortMapper with verification and cache-busting |
 | `mcp/server.py` | FastMCP server: the meta-tools, the direct surface, resources and prompts |
-| `mcp/manifests/` | YAML tool definitions for all 99 registered tools |
+| `mcp/manifests/` | YAML tool definitions for all 102 registered tools |
 | `analysis/stp_optimizer.py` | STP topology discovery, priority calculation, report generation |
 | `protect/client.py` | Async wrapper around uiprotect ProtectApiClient |
 | `protect/mqtt.py` | MQTT bridge with Home Assistant discovery |

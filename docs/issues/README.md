@@ -34,7 +34,7 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [016](016-audit-lldp-consistency-tool.md) | Add an LLDP consistency audit (`audit_lldp_consistency` / `analyze lldp`) | open |
 | [017](017-firmware-drift-tool.md) | Add a firmware drift tool (`get_firmware_drift`) and `inventory firmware-skew --json` | resolved (`19ff5ce`) |
 | [018](018-read-only-tool-proposals.md) | Read-only tool proposals for the CLI and MCP | open |
-| [019](019-write-capable-cli-ideas.md) | Write-capable CLI ideas (plan, review, apply; never over MCP) | open, decision needed |
+| [019](019-write-capable-cli-ideas.md) | Write-capable CLI ideas (plan, review, apply; never over MCP) | open, decision needed (one write shape decided 2026-11-15) |
 | [020](020-mcp-protocol-follow-ups.md) | MCP protocol and runtime follow-ups | open |
 | [021](021-sync-diagnostic-path-logs-in-per-call.md) | The sync port-diagnostics MCP tools log in to the controller on every call | resolved |
 | [022](022-search-tools-quality.md) | `search_tools` misses multi-word queries, tags and differently-cased categories | resolved (`0c98496`) |
@@ -121,3 +121,6 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [103](103-get-device-events-stat-event-404-and-list-alarm-400.md) | `get_device_events` gets HTTP 404 from `stat/event` and HTTP 400 from `list/alarm` on the current controller; only the v2 system log answers | open |
 | [104](104-routeros-tools-have-no-live-account.md) | The RouterOS tools have not been run against a live switch; no env file holds `ROUTEROS_*` credentials | open |
 | [105](105-routeros-review-follow-ups.md) | Review follow-ups for the RouterOS reader and the third-party-switch audit: MAC-proximity membership, `up` missing, test gaps | open, decision needed |
+| [106](106-scheduled-recovery-executor-for-port-plans.md) | A scheduled recovery executor for port plans, so an unattended apply can undo itself | open, decision needed |
+| [107](107-fleet-rename-command-for-the-naming-standard.md) | A fleet rename command for the VLAN naming standard (CLI only, plan first) | open, decision needed |
+| [108](108-ports-test-fixtures-carried-real-identifiers.md) | The ports test fixtures carried a real switch MAC, name and address in one local commit | resolved (next commit; rewrite before push is the operator's call) |
