@@ -5190,6 +5190,13 @@ def ports_apply(
     if as_json:
         _emit_json(result)
         return
+    if result.get('noop'):
+        console.print(
+            f'[yellow]Nothing to do[/yellow]: plan {escape(result["plan_id"])} changes no '
+            f'override on {escape(str(result["switch"]))}; the controller was not written and '
+            'the plan is consumed.'
+        )
+        return
     console.print(
         f'[green]✅ Applied plan {escape(result["plan_id"])}: port {result["port"]} on '
         f'{escape(str(result["switch"]))} is on {escape(str(result["profile_name"]))}'

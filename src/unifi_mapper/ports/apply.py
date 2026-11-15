@@ -127,7 +127,9 @@ async def apply_port_plan(
 
     Returns:
         ``applied``, ``plan_id``, ``profile_id``, ``profile_created``, ``rollback_plan_id``,
-        ``cli_rollback`` and ``requests`` (the writes sent, as ``[method, path]``).
+        ``cli_rollback`` and ``requests`` (the writes sent, as ``[method, path]``). A plan
+        whose diff is empty returns ``applied: False, noop: True`` with no requests and no
+        rollback: the human is not asked and the controller is not written.
 
     Raises:
         ToolError: one of the refusal codes above, or a controller error.
@@ -153,6 +155,24 @@ async def apply_port_plan(
             HELD_CONFIG_BLOCKED,
             suggestion='If the operator agrees, plan again with allow_held=true.',
         )
+
+    if not plan.diff():
+        # Nothing to change. A whole-array PUT still provisions the switch (and can bounce
+        # the port the operator is on), so a no-op plan is consumed without asking or writing.
+        store.mark(plan, PlanStatus.APPLIED)
+        audit = _Audit(audit_path or DEFAULT_AUDIT_PATH, plan)
+        audit.write('noop')
+        return {
+            'applied': False,
+            'noop': True,
+            'plan_id': plan.id,
+            'switch': plan.switch_name,
+            'port': plan.port_idx,
+            'profile_id': plan.profile.existing_id,
+            'profile_name': plan.profile_name,
+            'profile_created': False,
+            'requests': [],
+        }
 
     summary = confirmation_summary(plan)
     decision = await confirmer(plan, summary)

@@ -402,3 +402,29 @@ def test_plans_with_no_directory_is_empty(no_config: None, store: PortPlanStore)
     assert _json(runner.invoke(app, ['ports', 'plans', '--json'])) == []
     result = runner.invoke(app, ['ports', 'plans'])
     assert result.exit_code == 0 and 'no plans' in result.stdout.lower()
+
+
+def test_apply_reports_a_noop_plan_without_claiming_a_write(
+    monkeypatch: pytest.MonkeyPatch, no_config: None, store: PortPlanStore
+) -> None:
+    plan = _plan()
+    store.save(plan)
+
+    async def fake(plan_id: str, confirmer: Any, **kw: Any) -> dict[str, Any]:
+        return {
+            'applied': False,
+            'noop': True,
+            'plan_id': plan_id,
+            'switch': plan.switch_name,
+            'port': plan.port_idx,
+            'profile_id': TRUNK_ALL,
+            'profile_name': plan.profile_name,
+            'profile_created': False,
+            'requests': [],
+        }
+
+    monkeypatch.setattr(apply_mod, 'apply_port_plan', fake)
+    result = runner.invoke(app, ['ports', 'apply', '--plan', plan.id, '--yes'])
+    assert result.exit_code == 0, result.output
+    assert 'Nothing to do' in result.stdout and 'not written' in result.stdout
+    assert 'Applied plan' not in result.stdout

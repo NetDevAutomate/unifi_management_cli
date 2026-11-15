@@ -399,3 +399,59 @@ async def test_put_failure_after_profile_create_records_the_orphan_and_the_rollb
     assert record['requests'] == [['POST', '/proxy/network/api/s/default/rest/portconf']]
     assert store.load(record['rollback_plan_id']).status is PlanStatus.PLANNED
     assert store.load(plan_id).status is PlanStatus.FAILED
+
+
+async def test_noop_plan_is_consumed_without_asking_or_writing(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    """Council (Grok Q1.1): a whole-array PUT provisions the switch even when nothing changes."""
+    plan_id = await make_plan(controller, store, profile_id=ACCESS_HOME)  # port 4 already there
+    assert store.load(plan_id).diff() == []
+    confirmer = Confirmer(Decision.ACCEPTED)
+    result = await apply_port_plan(
+        plan_id,
+        confirmer,
+        store=store,
+        client_factory=writer(controller),
+        audit_path=tmp_path / 'w.jsonl',
+    )
+    assert result['applied'] is False and result['noop'] is True
+    assert result['requests'] == [] and write_requests(controller) == []
+    assert confirmer.shown == [], 'nothing to confirm'
+    assert store.load(plan_id).status is PlanStatus.APPLIED
+    assert 'rollback_plan_id' not in result
+
+
+async def test_put_body_is_identity_version_and_the_full_array_only(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    """Council (Grok Q1.4): a partial rest/device document is how one plan wipes a device."""
+    site.device['name'] = 'Desk Switch 5-port'
+    site.device['mgmt_network_id'] = 'net-mgmt'
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    await apply_port_plan(
+        plan_id,
+        Confirmer(Decision.ACCEPTED),
+        store=store,
+        client_factory=writer(controller),
+        audit_path=tmp_path / 'w.jsonl',
+    )
+    body = site.puts[0]
+    assert set(body) == {'_id', 'mac', 'port_overrides', 'cfgversion'}
+    assert body['cfgversion'] == 'abc123'
+    untouched = {o['port_idx']: o for o in body['port_overrides'] if o['port_idx'] != 4}
+    baseline = {
+        o['port_idx']: o for o in store.load(plan_id).before_overrides if o['port_idx'] != 4
+    }
+    assert untouched == baseline
+
+
+def test_fingerprint_flips_on_a_non_target_field_change() -> None:
+    """Council (Grok Q1.5): every field of every entry is hashed, not just portconf_id."""
+    import copy
+    from tests.ports.conftest import OVERRIDES
+    from unifi_mapper.ports.overrides import fingerprint
+
+    changed = copy.deepcopy(OVERRIDES)
+    changed[0]['poe_mode'] = 'off'
+    assert fingerprint(OVERRIDES) != fingerprint(changed)

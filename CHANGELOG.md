@@ -13,7 +13,9 @@ The current release is 0.4.0; only the latest release is supported.
   profile-creating plan applies. Previously the rollback was written only after a verified
   success and would have carried `__new_profile__`. An error after requests were sent now
   records `created_profile_id` (an orphan if the PUT failed) and `rollback_plan_id` in the
-  write audit. `resolve_network` matches a VLAN id only among switched networks
+  write audit. A plan whose diff is empty is consumed without asking or writing (`applied:
+  false, noop: true`): a whole-array PUT provisions the switch even when nothing changes.
+  `resolve_network` matches a VLAN id only among switched networks
   (`corporate`, `vlan-only`, `guest`): live, five VPN-server networks read as VLAN 1 and
   made `'1'` ambiguous. Found by the 2026-11-15 test-and-docs review council
   (`trunk-port` repo, `docs/council/2026-11-15-test-and-docs-review/`).
