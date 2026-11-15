@@ -124,3 +124,4 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [106](106-scheduled-recovery-executor-for-port-plans.md) | A scheduled recovery executor for port plans, so an unattended apply can undo itself | open, decision needed |
 | [107](107-fleet-rename-command-for-the-naming-standard.md) | A fleet rename command for the VLAN naming standard (CLI only, plan first) | open, decision needed |
 | [108](108-ports-test-fixtures-carried-real-identifiers.md) | The ports test fixtures carried a real switch MAC, name and address in one local commit | resolved (next commit; rewrite before push is the operator's call) |
+| [109](109-cross-repo-contract-suite-for-the-port-tools.md) | A contract suite for the ports tools over real MCP stdio with a recorded controller; two live bugs passed 96% coverage | open |
