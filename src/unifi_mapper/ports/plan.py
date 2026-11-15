@@ -1,0 +1,169 @@
+"""The port-change plan: the one artefact authority attaches to.
+
+A :class:`PortChangePlan` is produced by a read (``plan_port_change``), stored on disk by
+:class:`PortPlanStore`, reviewed by a human, and consumed exactly once by
+``apply_port_plan`` (MCP, with elicitation) or ``unifi-mapper ports apply`` (CLI). It
+carries the whole ``port_overrides`` array before and after, so a reviewer sees that only
+one port changes, and a fingerprint of the before-array so apply can refuse a plan the
+device has moved on from (``PLAN_STALE``). A plan is immutable once written; its
+``status`` is the only field the store updates.
+
+Plans live under ``~/.local/state/unifi_management_cli/port-plans/`` so that a plan made
+over MCP can be applied from the CLI on another path (Wi-Fi) if the port change cuts the
+agent's own connection.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from pydantic import BaseModel, Field, model_validator
+from typing import Any
+from unifi_mapper.ports.overrides import overrides_diff
+
+
+DEFAULT_PLAN_DIR = Path('~/.local/state/unifi_management_cli/port-plans').expanduser()
+_PLAN_ID_RE = re.compile(r'^port-[0-9A-Za-z]+(-[0-9a-f]{4})?$')
+
+
+class PlanStatus(StrEnum):
+    """A plan's lifecycle; the only field the store rewrites after creation."""
+
+    PLANNED = 'planned'
+    APPLIED = 'applied'
+    FAILED = 'failed'
+    SUPERSEDED = 'superseded'
+
+
+class ProfileSpec(BaseModel):
+    """Which profile the port ends up on: an existing one by id, or one to create."""
+
+    existing_id: str | None = None
+    create: dict[str, Any] | None = Field(
+        default=None, description='rest/portconf payload for a profile that does not exist yet'
+    )
+
+    @model_validator(mode='after')
+    def _one_of(self) -> ProfileSpec:
+        if (self.existing_id is None) == (self.create is None):
+            raise ValueError('ProfileSpec needs exactly one of existing_id or create')
+        return self
+
+    @property
+    def creates(self) -> bool:
+        """True when apply must ``POST rest/portconf`` before assigning the profile."""
+        return self.create is not None
+
+
+def _new_id() -> str:
+    return f'port-{datetime.now(UTC).strftime("%Y%m%dT%H%M%S")}-{secrets.token_hex(2)}'
+
+
+class PortChangePlan(BaseModel):
+    """One reviewable, apply-once change to one switch port's profile override."""
+
+    id: str = Field(default_factory=_new_id)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    status: PlanStatus = PlanStatus.PLANNED
+    switch_mac: str
+    switch_id: str
+    switch_name: str
+    port_idx: int
+    before_overrides: list[dict[str, Any]]
+    after_overrides: list[dict[str, Any]]
+    baseline_fingerprint: str = Field(description='fingerprint(before_overrides) at plan time')
+    profile: ProfileSpec
+    profile_name: str = ''
+    held: bool = False
+    allow_held: bool = False
+    rollback_of: str | None = None
+    notes: list[str] = Field(default_factory=list)
+
+    def diff(self) -> list[dict[str, Any]]:
+        """Per-port ``{port_idx, before, after}`` for every override entry that changes."""
+        return overrides_diff(self.before_overrides, self.after_overrides)
+
+    def cli_apply_command(self) -> str:
+        """The terminal command that applies this plan (the fallback and recovery path)."""
+        return f'unifi-mapper ports apply --plan {self.id}'
+
+    def rollback_plan(self) -> PortChangePlan:
+        """A plan that puts the port back: before and after swapped, same held flags.
+
+        A profile the forward plan created is left in place; deleting a profile that other
+        ports may have adopted since is a different, riskier change.
+        """
+        before_entry = next(
+            (e for e in self.before_overrides if e.get('port_idx') == self.port_idx), {}
+        )
+        from unifi_mapper.ports.overrides import fingerprint  # local: keeps module import light
+
+        previous_id = before_entry.get('portconf_id')
+        return PortChangePlan(
+            switch_mac=self.switch_mac,
+            switch_id=self.switch_id,
+            switch_name=self.switch_name,
+            port_idx=self.port_idx,
+            before_overrides=self.after_overrides,
+            after_overrides=self.before_overrides,
+            baseline_fingerprint=fingerprint(self.after_overrides),
+            profile=ProfileSpec(existing_id=previous_id or 'inherit'),
+            profile_name='(previous)',
+            held=self.held,
+            allow_held=self.allow_held,
+            rollback_of=self.id,
+            notes=[f'rollback of {self.id}'],
+        )
+
+
+class PortPlanStore:
+    """Plans as one JSON file each under a directory; ids are validated before use."""
+
+    def __init__(self, directory: Path = DEFAULT_PLAN_DIR) -> None:
+        """Use ``directory`` for plan files (created on first save)."""
+        self._dir = directory
+
+    def _path(self, plan_id: str) -> Path:
+        # Reject anything that is not our own id shape, so a plan id from a tool call can
+        # never name a path outside the plan directory.
+        if not _PLAN_ID_RE.match(plan_id):
+            raise ValueError(f'not a plan id: {plan_id!r}')
+        return self._dir / f'{plan_id}.json'
+
+    def save(self, plan: PortChangePlan) -> Path:
+        """Write ``plan`` (overwriting any file with its id) and return the path."""
+        self._dir.mkdir(parents=True, exist_ok=True)
+        path = self._path(plan.id)
+        path.write_text(plan.model_dump_json(indent=2))
+        return path
+
+    def load(self, plan_id: str) -> PortChangePlan:
+        """Read the plan with ``plan_id``.
+
+        Raises:
+            ValueError: ``plan_id`` is not in the plan id shape.
+            FileNotFoundError: no such plan.
+        """
+        path = self._path(plan_id)
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        return PortChangePlan.model_validate_json(path.read_text())
+
+    def mark(self, plan: PortChangePlan, status: PlanStatus) -> PortChangePlan:
+        """Save and return a copy of ``plan`` with ``status``."""
+        updated = plan.model_copy(update={'status': status})
+        self.save(updated)
+        return updated
+
+    def list(self) -> list[PortChangePlan]:
+        """Every stored plan, oldest first (ids sort by creation time)."""
+        if not self._dir.is_dir():
+            return []
+        plans = [
+            PortChangePlan.model_validate_json(p.read_text())
+            for p in self._dir.glob('port-*.json')
+        ]
+        return sorted(plans, key=lambda p: p.id)

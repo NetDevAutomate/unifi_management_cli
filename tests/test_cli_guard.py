@@ -342,9 +342,33 @@ def _own_clients(tree: ast.AST) -> list[int]:
     return [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and own(n)]
 
 
+# The one module allowed its own client: apply_port_plan's write client is built on explicit
+# credentials precisely so it can never be the shared read-only one (write-policy council
+# 2026-11-15, issue 019 decision). Exactly one constructor, in default_write_client.
+WRITE_CLIENT_MODULES = {'ports/apply.py': 'default_write_client'}
+
+
 @pytest.mark.parametrize('path', CONTROLLER_MODULES, ids=lambda p: str(p.relative_to(PACKAGE)))
 def test_controller_modules_only_borrow_the_guarded_client(path: Path) -> None:
-    assert _own_clients(ast.parse(path.read_text(encoding='utf-8'))) == []
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    own = _own_clients(tree)
+    function = WRITE_CLIENT_MODULES.get(path.relative_to(PACKAGE).as_posix())
+    if function is None:
+        assert own == []
+        return
+    [line] = own
+    enclosing = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.AsyncFunctionDef | ast.FunctionDef)
+        and n.lineno <= line <= (n.end_lineno or n.lineno)
+    ]
+    assert [n.name for n in enclosing] == [function]
+
+
+def test_every_write_client_module_is_scanned() -> None:
+    scanned = {path.relative_to(PACKAGE).as_posix() for path in CONTROLLER_MODULES}
+    assert set(WRITE_CLIENT_MODULES) <= scanned
 
 
 def test_the_scan_covers_every_prototype_controller_module() -> None:

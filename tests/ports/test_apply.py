@@ -1,0 +1,301 @@
+"""``apply_port_plan``: the only controller write, gated five ways before it happens."""
+
+from __future__ import annotations
+
+import httpx
+import json
+import pytest
+from pathlib import Path
+from tests.fake_controller import CREDENTIALS, FakeController, legacy, serving
+from tests.ports.conftest import ACCESS_HOME, SWITCH_ID, SWITCH_MAC, TRUNK_ALL, Site
+from typing import Any
+from unifi_mapper.core.utils.client import UniFiClient
+from unifi_mapper.core.utils.errors import ToolError
+from unifi_mapper.core.utils.readonly import ReadOnlyViolation
+from unifi_mapper.ports.apply import (
+    APPLY_DECLINED,
+    ELICITATION_UNAVAILABLE,
+    HELD_CONFIG_BLOCKED,
+    PLAN_ALREADY_USED,
+    PLAN_NOT_FOUND,
+    PLAN_STALE,
+    VERIFY_FAILED,
+    Decision,
+    apply_port_plan,
+)
+from unifi_mapper.ports.held import HeldPorts
+from unifi_mapper.ports.overrides import merge_port_override
+from unifi_mapper.ports.plan import PlanStatus, PortPlanStore
+from unifi_mapper.ports.planner import plan_port_change
+
+
+class Confirmer:
+    """Scripted confirmer; records what it was shown."""
+
+    def __init__(self, decision: Decision) -> None:
+        self.decision = decision
+        self.shown: list[dict[str, Any]] = []
+
+    async def __call__(self, plan: Any, summary: dict[str, Any]) -> Decision:
+        self.shown.append(summary)
+        return self.decision
+
+
+def writer(controller: FakeController):  # noqa: ANN201 - a factory of unguarded clients
+    """The write client factory apply would build: explicit credentials, no read-only guard."""
+
+    def factory() -> UniFiClient:
+        return UniFiClient(CREDENTIALS, transport=controller)
+
+    return factory
+
+
+async def make_plan(controller: FakeController, store: PortPlanStore, **kw: Any) -> str:
+    held = kw.pop('held', HeldPorts(()))
+    async with serving(controller):
+        result = await plan_port_change(
+            SWITCH_MAC, kw.pop('port', 4), store=store, held=held, **kw
+        )
+    return result['plan_id']
+
+
+def write_requests(controller: FakeController) -> list[tuple[str, str]]:
+    return [c for c in controller.calls if c[0] != 'GET']
+
+
+# --- the happy path ------------------------------------------------------------------
+
+
+async def test_apply_assigns_existing_profile_and_verifies(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    confirmer = Confirmer(Decision.ACCEPTED)
+    audit = tmp_path / 'writes.jsonl'
+    result = await apply_port_plan(
+        plan_id, confirmer, store=store, client_factory=writer(controller), audit_path=audit
+    )
+    assert result['applied'] is True
+    assert result['profile_id'] == TRUNK_ALL
+    assert write_requests(controller) == [
+        ('PUT', f'/proxy/network/api/s/default/rest/device/{SWITCH_ID}')
+    ]
+    put = site.puts[0]
+    assert put['_id'] == SWITCH_ID and put['mac'] == SWITCH_MAC and put['cfgversion'] == 'abc123'
+    by_idx = {o['port_idx']: o for o in put['port_overrides']}
+    assert by_idx[4]['portconf_id'] == TRUNK_ALL
+    # I4: the other two overrides are field-identical, including the held port's forced speed
+    assert by_idx[1] == Site().device['port_overrides'][0]
+    assert by_idx[5] == Site().device['port_overrides'][2]
+    assert store.load(plan_id).status is PlanStatus.APPLIED
+    rollback = store.load(result['rollback_plan_id'])
+    assert rollback.profile.existing_id == ACCESS_HOME and rollback.rollback_of == plan_id
+    assert result['cli_rollback'] == f'unifi-mapper ports apply --plan {rollback.id}'
+    lines = [json.loads(line) for line in audit.read_text().splitlines()]
+    assert lines[-1]['plan_id'] == plan_id and lines[-1]['outcome'] == 'applied'
+    assert lines[-1]['requests'] == [
+        ['PUT', f'/proxy/network/api/s/default/rest/device/{SWITCH_ID}']
+    ]
+    # the confirmation showed the diff and the switch
+    assert confirmer.shown[0]['diff'] == store.load(plan_id).diff()
+    assert confirmer.shown[0]['switch'] == 'Desk Switch 5-port'
+
+
+async def test_apply_creates_the_profile_first_then_pins_its_id(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(
+        controller, store, native_network='Home LAN', tagged_networks=['255', '10']
+    )
+    result = await apply_port_plan(
+        plan_id,
+        Confirmer(Decision.ACCEPTED),
+        store=store,
+        client_factory=writer(controller),
+        audit_path=tmp_path / 'w.jsonl',
+    )
+    assert [m for m, _ in write_requests(controller)] == ['POST', 'PUT']
+    assert site.posts[0]['name'] == 'trunk-home-lan-n1-t10-255'
+    assert result['profile_id'] == 'prof-new-1' and result['profile_created'] is True
+    target = next(o for o in site.puts[0]['port_overrides'] if o['port_idx'] == 4)
+    assert target['portconf_id'] == 'prof-new-1'
+    assert site.device['port_overrides'][1]['portconf_id'] == 'prof-new-1'
+
+
+# --- the gates, in order ---------------------------------------------------------------
+
+
+async def test_unknown_or_used_plan_is_refused_before_any_request(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path
+) -> None:
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            'port-20260101T000000-dead',
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w',
+        )
+    assert exc.value.error_code == PLAN_NOT_FOUND
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    store.mark(store.load(plan_id), PlanStatus.APPLIED)
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w',
+        )
+    assert exc.value.error_code == PLAN_ALREADY_USED
+    assert write_requests(controller) == []
+
+
+async def test_held_port_is_blocked_unless_the_plan_allows_it(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path, held_port_5: HeldPorts
+) -> None:
+    plan_id = await make_plan(controller, store, port=5, profile_id=ACCESS_HOME, held=held_port_5)
+    confirmer = Confirmer(Decision.ACCEPTED)
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            confirmer,
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w',
+        )
+    assert exc.value.error_code == HELD_CONFIG_BLOCKED
+    assert confirmer.shown == []  # refused before the human was even asked
+    assert write_requests(controller) == []
+
+    allowed = await make_plan(
+        controller, store, port=5, profile_id=ACCESS_HOME, held=held_port_5, allow_held=True
+    )
+    result = await apply_port_plan(
+        allowed,
+        confirmer,
+        store=store,
+        client_factory=writer(controller),
+        audit_path=tmp_path / 'w',
+    )
+    assert result['applied'] is True
+    assert confirmer.shown[0]['held'] is True
+
+
+@pytest.mark.parametrize(
+    ('decision', 'code'),
+    [(Decision.DECLINED, APPLY_DECLINED), (Decision.UNAVAILABLE, ELICITATION_UNAVAILABLE)],
+)
+async def test_no_confirmation_means_no_write(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path, decision: Decision, code: str
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(decision),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w',
+        )
+    assert exc.value.error_code == code
+    assert f'unifi-mapper ports apply --plan {plan_id}' in (exc.value.suggestion or '')
+    assert write_requests(controller) == []
+    assert store.load(plan_id).status is PlanStatus.PLANNED
+
+
+async def test_stale_plan_is_refused_when_the_device_moved_on(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    # someone changes port 5 between plan and apply
+    site.device['port_overrides'] = merge_port_override(
+        site.device['port_overrides'], 5, {'portconf_id': ACCESS_HOME}
+    )
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w',
+        )
+    assert exc.value.error_code == PLAN_STALE
+    assert write_requests(controller) == []
+    assert store.load(plan_id).status is PlanStatus.SUPERSEDED
+
+
+async def test_verify_failure_marks_plan_failed_and_is_audited(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    # the controller accepts the PUT but does not actually change anything
+    site.put_response = httpx.Response(200, json=legacy([site.device]))
+    audit = tmp_path / 'w.jsonl'
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=audit,
+        )
+    assert exc.value.error_code == VERIFY_FAILED
+    assert store.load(plan_id).status is PlanStatus.FAILED
+    assert json.loads(audit.read_text().splitlines()[-1])['outcome'] == 'verify_failed'
+
+
+async def test_controller_error_on_put_marks_failed(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    site.put_response = httpx.Response(
+        400, json={'meta': {'rc': 'error', 'msg': 'api.err.Invalid'}}
+    )
+    with pytest.raises(ToolError):
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w',
+        )
+    assert store.load(plan_id).status is PlanStatus.FAILED
+
+
+# --- C1: the default (shared, guarded) client can never do this ------------------------
+
+
+async def test_default_client_refuses_the_write_the_apply_client_makes(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+
+    def guarded_factory() -> UniFiClient:
+        return UniFiClient()  # borrows the shared read-only client
+
+    async with serving(controller):
+        with pytest.raises(ReadOnlyViolation):
+            await apply_port_plan(
+                plan_id,
+                Confirmer(Decision.ACCEPTED),
+                store=store,
+                client_factory=guarded_factory,
+                audit_path=tmp_path / 'w',
+            )
+    assert write_requests(controller) == []
+    assert store.load(plan_id).status is PlanStatus.FAILED
+
+
+async def test_default_factory_builds_a_fresh_client_with_explicit_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unifi_mapper.ports import apply as apply_mod
+
+    async def fake_credentials() -> Any:
+        return CREDENTIALS
+
+    monkeypatch.setattr(apply_mod, 'get_credentials', fake_credentials)
+    client = await apply_mod.default_write_client()
+    assert isinstance(client, UniFiClient)
+    assert client._explicit_credentials is True  # never borrows the shared guarded client
