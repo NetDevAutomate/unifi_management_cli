@@ -37,7 +37,7 @@ runner = CliRunner()
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = REPO / 'src' / 'unifi_mapper'
 TYPER_CLI = PACKAGE / 'typer_cli.py'
-GUARD_HELPERS = frozenset({'_run_analysis', '_run_gateway_ssh'})
+GUARD_HELPERS = frozenset({'_run_analysis', '_run_gateway_ssh', '_run_port_change'})
 DIRECT_ASYNCIO_RUN_SITES = 7  # the write paths (issue 064); never raise it
 API = '/proxy/network/api/s/default'
 

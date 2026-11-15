@@ -48,6 +48,7 @@ CLI_ONLY: dict[str, str] = {
     'vlan-traffic rollup': 'writer: rolls the local store up offline',
     'discover': 'writer: the port-naming workflow (preview by default, --apply writes names)',
     # Terminal-only by nature.
+    'ports plans': 'by nature: lists and shows the local plan files the port-change tools write',
     'install-completions': 'by nature: installs shell completions',
     'version': 'by nature: prints the installed version (the server reports its own)',
     'verify': 'by nature: ground-truth verification of the port-naming workflow',

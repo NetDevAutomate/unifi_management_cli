@@ -4945,6 +4945,315 @@ def ports_diagnose(
         render_bundle_summary(console, bundle, output)
 
 
+# ─── Port profile change: plan -> confirm -> apply (issue 019) ──────────────────
+#
+# The CLI twins of the MCP tools list_port_profiles, plan_port_change and apply_port_plan.
+# They share the plan store with the MCP server, so a plan made by an agent can be applied
+# from a terminal (the recovery path when the port change cuts the agent's own connection),
+# and a plan made here can be reviewed by the agent. `ports apply` is a controller write:
+# it prints the plan's summary and asks, unless --yes; with no terminal and no --yes it
+# exits 3 and names the MCP tool, so an agent's confirmation reaches the human.
+
+EXIT_CONFIRMATION_DECLINED = 3
+
+
+def _port_plan_store() -> Any:
+    """The plan store the port-change commands use (the test seam)."""
+    from .ports.plan import PortPlanStore
+
+    return PortPlanStore()
+
+
+def _stdin_is_a_tty() -> bool:
+    """Whether a human can answer a prompt on stdin (the test seam)."""
+    import sys
+
+    return sys.stdin.isatty()
+
+
+def _run_port_change[T](run: Callable[[], Coroutine[Any, Any, T]]) -> T:
+    """Load the config and run one port-change coroutine; failures end as one stderr line.
+
+    A ``ToolError`` prints its code, message and suggestion and exits 1, except the two
+    confirmation refusals (``APPLY_DECLINED``, ``ELICITATION_UNAVAILABLE``), which exit 3,
+    and a bad plan id (``ValueError``), which exits 2. The reads borrow the read-only
+    transport through ``_guarded``; ``apply_port_plan`` builds its own write client.
+    """
+    import asyncio
+    from .core.utils.errors import ToolError
+    from .core.utils.redact import redact_text
+    from .ports.apply import APPLY_DECLINED, ELICITATION_UNAVAILABLE
+
+    load_env_from_config(str(state.config_path or get_default_config_path()))
+    try:
+        return asyncio.run(_guarded(run))
+    except ToolError as e:
+        declined = e.error_code in (APPLY_DECLINED, ELICITATION_UNAVAILABLE)
+        _fail(e, code=EXIT_CONFIRMATION_DECLINED if declined else 1)
+    except ValueError as e:
+        _fail(e, code=2)
+    except (typer.Exit, typer.Abort):
+        raise
+    except Exception as e:  # noqa: BLE001 - every failure ends the command cleanly
+        if state.debug:
+            _print_debug_traceback(err_console)
+        _fail(f'Error: {redact_text(e)}')
+
+
+def _render_profiles(profiles: list[dict[str, Any]]) -> None:
+    table = Table(title='Port profiles', show_lines=False)
+    for column in ('Name', 'Forward', 'Native', 'Tagged', 'Speed', 'Ports', 'Standard name', 'Id'):
+        table.add_column(column)
+    for p in profiles:
+        native = p.get('native') or {}
+        native_text = f'{native.get("name", "")} ({native.get("vlan", "")})' if native else '-'
+        tagged = p.get('tagged')
+        tagged_text = 'all' if tagged == 'all' else ', '.join(str(v) for v in tagged or []) or '-'
+        speed = 'auto' if p.get('autoneg') or not p.get('speed') else str(p['speed'])
+        table.add_row(
+            escape(str(p.get('name', ''))),
+            str(p.get('forward', '')),
+            escape(native_text),
+            tagged_text,
+            speed,
+            str(p.get('ports_using', 0)),
+            escape(str(p.get('standard_name') or '-')),
+            escape(str(p.get('id', ''))),
+        )
+    console.print(table)
+
+
+def _render_plan_summary(summary: dict[str, Any], *, title: str) -> None:
+    """Print what the human must see before saying yes: the plan and its whole-array diff."""
+    table = Table(title=title, show_header=False)
+    table.add_column('Field', style='bold')
+    table.add_column('Value')
+    switch = summary.get('switch')
+    switch_text = (
+        f'{switch.get("name", "")} ({switch.get("mac", "")})'
+        if isinstance(switch, dict)
+        else f'{switch} ({summary.get("switch_mac", "")})'
+    )
+    table.add_row('Plan', escape(str(summary.get('plan_id', summary.get('id', '')))))
+    table.add_row('Switch', escape(switch_text))
+    table.add_row('Port', str(summary.get('port', summary.get('port_idx', ''))))
+    profile = str(summary.get('profile_name', summary.get('profile', '')))
+    if summary.get('creates_profile'):
+        profile += ' (a new profile is created first)'
+    table.add_row('Profile', escape(profile))
+    if summary.get('held'):
+        table.add_row(
+            '[red]HELD[/red]',
+            'this port is listed in UNIFI_HELD_PORTS'
+            + ('; the plan allows it' if summary.get('allow_held') else '; apply will refuse'),
+        )
+    if summary.get('noop'):
+        table.add_row('Change', 'none: the port is already on this profile')
+    for note in summary.get('notes') or []:
+        table.add_row('Note', escape(str(note)))
+    console.print(table)
+    diff = summary.get('diff') or []
+    if diff:
+        changes = Table(title='Port overrides that change (every other port is kept)')
+        changes.add_column('Port')
+        changes.add_column('Before')
+        changes.add_column('After')
+        for entry in diff:
+            changes.add_row(
+                str(entry.get('port_idx')),
+                escape(json.dumps(entry.get('before', {}), sort_keys=True)),
+                escape(json.dumps(entry.get('after', {}), sort_keys=True)),
+            )
+        console.print(changes)
+    rollback = summary.get('rollback')
+    if rollback:
+        console.print(f'Rollback afterwards: {escape(str(rollback))}')
+
+
+@ports_app.command('profiles')
+def ports_profiles(
+    as_json: bool = typer.Option(False, '--json', help='Print the profiles as JSON'),
+):
+    """📇 Every port profile on the site: forward mode, native and tagged VLANs, ports using it.
+
+    The ids feed `ports plan --profile`. The standard-name column is what the network's
+    naming standard would call a trunk with those VLANs. Read-only.
+    """
+    from .ports.profiles import list_port_profiles
+
+    profiles = _run_port_change(list_port_profiles)
+    if as_json:
+        _emit_json(profiles)
+    else:
+        _render_profiles(profiles)
+
+
+@ports_app.command('plan')
+def ports_plan(
+    switch: str = typer.Argument(..., help='Switch name (exact or unique part), MAC, IP or id'),
+    port: int = typer.Argument(..., min=1, help='Port index (1-based)'),
+    profile: Optional[str] = typer.Option(
+        None, '--profile', help='An existing port profile id (see `ports profiles`)'
+    ),
+    native: Optional[str] = typer.Option(
+        None, '--native', help='Native (untagged) network: name, VLAN id or id'
+    ),
+    tagged: Optional[list[str]] = typer.Option(
+        None,
+        '--tagged',
+        help='Networks tagged on the trunk (name, VLAN id or id); comma-separated, repeatable',
+    ),
+    allow_held: bool = typer.Option(
+        False, '--allow-held', help='Let apply proceed on a port listed in UNIFI_HELD_PORTS'
+    ),
+    as_json: bool = typer.Option(False, '--json', help='Print the plan summary as JSON'),
+):
+    """📝 Plan moving one switch port to a profile; writes a plan file, changes nothing.
+
+    Give `--profile ID`, or `--native NET` with `--tagged NET,NET` for a trunk (an existing
+    profile with the standard name is reused, otherwise the plan creates one). The plan
+    holds the whole port_overrides array before and after, so review shows that only this
+    port changes. Apply it with `ports apply --plan ID`, or let an agent apply it with the
+    MCP tool apply_port_plan, which asks you to confirm first.
+    """
+    from .ports.planner import plan_port_change
+
+    if (profile is None) == (native is None):
+        _fail('Give exactly one of --profile ID, or --native NET (with --tagged NET,NET)', code=2)
+    if native is None and tagged:
+        _fail('--tagged needs --native', code=2)
+    tagged_networks: list[str] | None = None
+    if native is not None:
+        tagged_networks = [
+            item.strip() for group in (tagged or []) for item in group.split(',') if item.strip()
+        ]
+    store = _port_plan_store()
+
+    async def run() -> dict[str, Any]:
+        return await plan_port_change(
+            switch,
+            port,
+            profile_id=profile,
+            native_network=native,
+            tagged_networks=tagged_networks,
+            allow_held=allow_held,
+            store=store,
+        )
+
+    summary = _run_port_change(run)
+    if as_json:
+        _emit_json(summary)
+        return
+    _render_plan_summary(summary, title='Port change plan (nothing written yet)')
+    console.print(f'Plan saved: {escape(str(summary.get("path", "")))}')
+    console.print(f'Apply with: [bold]{escape(str(summary.get("cli_apply", "")))}[/bold]')
+
+
+@ports_app.command('apply')
+def ports_apply(
+    plan_id: str = typer.Option(..., '--plan', help='The plan id `ports plan` printed'),
+    yes: bool = typer.Option(False, '--yes', help='Apply without asking (the plan was reviewed)'),
+    as_json: bool = typer.Option(False, '--json', help='Print the result as JSON'),
+):
+    """✍️ Apply a stored port plan to the controller after you confirm. WRITES the controller.
+
+    Prints the plan's summary and asks `Apply? [y/N]`; `--yes` skips the question. With no
+    terminal to ask on and no `--yes` it exits 3 and writes nothing. The gates are the MCP
+    tool's: PLAN_NOT_FOUND, PLAN_ALREADY_USED, HELD_CONFIG_BLOCKED, then PLAN_STALE if the
+    port overrides changed since the plan. One PUT, a re-read and a verify; a rollback plan
+    is saved and its apply command printed.
+    """
+    from .ports.apply import Decision, apply_port_plan
+
+    store = _port_plan_store()
+    store_ref = store
+
+    async def confirm(plan: Any, summary: dict[str, Any]) -> Any:
+        if yes:
+            return Decision.ACCEPTED
+        if not _stdin_is_a_tty():
+            err_console.print(
+                '[red]no terminal to confirm on; pass --yes after reviewing the plan, or, from '
+                'an agent, call the unifi MCP tool apply_port_plan so the confirmation reaches '
+                'the human[/red]',
+                soft_wrap=True,
+            )
+            return Decision.UNAVAILABLE
+        _render_plan_summary(summary, title='About to write this to the controller')
+        answer = typer.prompt('Apply? [y/N]', default='n', show_default=False)
+        return Decision.ACCEPTED if answer.strip().lower() in ('y', 'yes') else Decision.DECLINED
+
+    async def run() -> dict[str, Any]:
+        return await apply_port_plan(plan_id, confirm, store=store_ref)
+
+    result = _run_port_change(run)
+    if as_json:
+        _emit_json(result)
+        return
+    console.print(
+        f'[green]✅ Applied plan {escape(result["plan_id"])}: port {result["port"]} on '
+        f'{escape(str(result["switch"]))} is on {escape(str(result["profile_name"]))}'
+        + (' (profile created)' if result.get('profile_created') else '')
+        + '[/green]'
+    )
+    console.print(f'Rollback: [bold]{escape(str(result["cli_rollback"]))}[/bold]')
+
+
+@ports_app.command('plans')
+def ports_plans(
+    action: str = typer.Argument('list', help='`list` (the default) or `show PLAN_ID`'),
+    plan_id: Optional[str] = typer.Argument(None, help='The plan to show (with `show`)'),
+    as_json: bool = typer.Option(False, '--json', help='Print JSON instead of a table'),
+):
+    """🗒 List the stored port plans, or show one with its diff. Contacts nothing."""
+    store = _port_plan_store()
+    with _offline_errors():
+        if action == 'list':
+            plans = store.list()
+            if as_json:
+                _emit_json([p.model_dump(mode='json') | {'diff': p.diff()} for p in plans])
+                return
+            if not plans:
+                console.print('No plans yet; `ports plan` writes one.')
+                return
+            table = Table(title='Port plans')
+            for column in ('Id', 'Status', 'Switch', 'Port', 'Profile', 'Held', 'Created'):
+                table.add_column(column)
+            for p in plans:
+                table.add_row(
+                    p.id,
+                    p.status.value,
+                    escape(p.switch_name),
+                    str(p.port_idx),
+                    escape(p.profile_name),
+                    'yes' if p.held else '',
+                    p.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+                )
+            console.print(table)
+            return
+        if action != 'show':
+            _fail(f'unknown action {action!r}: use `list` or `show PLAN_ID`', code=2)
+        if not plan_id:
+            _fail('`plans show` needs a PLAN_ID', code=2)
+        try:
+            plan = store.load(plan_id)
+        except FileNotFoundError:
+            _fail(f'no plan {plan_id!r}')
+        data = plan.model_dump(mode='json') | {'diff': plan.diff()}
+        if as_json:
+            _emit_json(data)
+            return
+        from .ports.apply import confirmation_summary
+
+        summary = confirmation_summary(plan) | {
+            'allow_held': plan.allow_held,
+            'profile_name': plan.profile_name,
+        }
+        _render_plan_summary(summary, title=f'Plan {plan.id} ({plan.status.value})')
+        if plan.status.value == 'planned':
+            console.print(f'Apply with: [bold]{escape(plan.cli_apply_command())}[/bold]')
+
+
 # ─── Radio Configuration Commands ────────────────────────────────────────────
 
 
