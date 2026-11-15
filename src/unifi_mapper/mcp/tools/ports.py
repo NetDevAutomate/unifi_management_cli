@@ -163,7 +163,9 @@ async def apply_port_plan(plan_id: str, ctx: Context[Any, Any, Any]) -> dict[str
         ``cli_rollback`` and ``requests``.
 
     Raises:
-        ToolError: One of the gate codes, or a controller error; nothing was written for
-            every code but ``VERIFY_FAILED``.
+        ToolError: One of the gate codes (nothing was written), ``VERIFY_FAILED`` (the
+            write landed but the re-read differs; the rollback plan exists), or a controller
+            error, which can arrive after the profile POST or the device PUT has been sent:
+            read the audit line's ``requests`` before retrying.
     """
     return await _apply.apply_port_plan(plan_id, elicitation_confirmer(ctx))

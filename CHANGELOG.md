@@ -5,6 +5,19 @@ The current release is 0.4.0; only the latest release is supported.
 
 ## [Unreleased]
 
+### Fixed
+
+- `apply_port_plan` saves the rollback plan after the gates pass and before the PUT, with a
+  created profile's real id pinned in place of the placeholder, so a write that lands but
+  fails to verify (or whose response is lost) still has an undo, and the rollback of a
+  profile-creating plan applies. Previously the rollback was written only after a verified
+  success and would have carried `__new_profile__`. An error after requests were sent now
+  records `created_profile_id` (an orphan if the PUT failed) and `rollback_plan_id` in the
+  write audit. `resolve_network` matches a VLAN id only among switched networks
+  (`corporate`, `vlan-only`, `guest`): live, five VPN-server networks read as VLAN 1 and
+  made `'1'` ambiguous. Found by the 2026-11-15 test-and-docs review council
+  (`trunk-port` repo, `docs/council/2026-11-15-test-and-docs-review/`).
+
 ### Added
 
 - One controller write over MCP, behind an opt-in and a human confirmation, decided by the

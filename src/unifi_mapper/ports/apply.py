@@ -15,8 +15,11 @@ controller until every one has passed:
 Then, on a **fresh client built with explicit credentials** (so it can never be the MCP
 server's shared read-only client; C1): optional ``POST rest/portconf`` for a new profile,
 ``PUT rest/device/{id}`` with the whole merged array, a re-read, and a field-level verify
-(``VERIFY_FAILED``). Every attempt appends one JSON line to the write audit; the plan's
-status records the outcome; a rollback plan is saved on success.
+(``VERIFY_FAILED``). Every attempt appends one JSON line to the write audit and the plan's
+status records the outcome. The rollback plan is saved after the gates pass and before the
+PUT (with a created profile's real id pinned in), so a write that lands but fails to verify
+still has an undo; a controller error after a write is possible (the POST may have created
+the profile, the PUT may have landed) and the audit line records which requests were sent.
 """
 
 from __future__ import annotations
@@ -167,6 +170,11 @@ async def apply_port_plan(
         )
 
     audit = _Audit(audit_path or DEFAULT_AUDIT_PATH, plan)
+    # Known as soon as they exist so an error after a write can report them (an orphan
+    # profile, the undo for a PUT whose response was lost).
+    profile_id: str | None = None
+    created = False
+    rollback: PortChangePlan | None = None
     factory = client_factory or default_write_client
     made = factory()
     client = await made if isinstance(made, Awaitable) else made
@@ -184,7 +192,6 @@ async def apply_port_plan(
                 )
 
             profile_id = plan.profile.existing_id
-            created = False
             after = [dict(e) for e in plan.after_overrides]
             if plan.profile.creates:
                 path = client.build_path('rest/portconf')
@@ -195,6 +202,14 @@ async def apply_port_plan(
                 for entry in after:
                     if entry.get('portconf_id') == NEW_PROFILE_PLACEHOLDER:
                         entry['portconf_id'] = profile_id
+
+            # The rollback is saved before the PUT, with the real profile id in place of the
+            # placeholder, so a write that lands but fails to verify still has a usable undo.
+            # Its fingerprint is the intended after-array: if the device ends up anywhere else
+            # the rollback refuses with PLAN_STALE rather than guessing.
+            pinned = plan.model_copy(update={'after_overrides': after})
+            rollback = pinned.rollback_plan()
+            store.save(rollback)
 
             body: dict[str, Any] = {
                 '_id': device.get('_id'),
@@ -212,7 +227,7 @@ async def apply_port_plan(
             got = cast(list[dict[str, Any]], (reread or {}).get('port_overrides') or [])
             if not _same_overrides(got, after):
                 store.mark(plan, PlanStatus.FAILED)
-                audit.write('verify_failed', expected=after, got=got)
+                audit.write('verify_failed', expected=after, got=got, rollback_plan_id=rollback.id)
                 raise ToolError(
                     'The controller accepted the write but the re-read does not match the plan',
                     VERIFY_FAILED,
@@ -222,16 +237,19 @@ async def apply_port_plan(
         if exc.error_code in _REFUSAL_CODES:
             raise  # already recorded by the gate that raised it
         store.mark(plan, PlanStatus.FAILED)
-        audit.write('error', error=exc.error_code)
+        audit.write(
+            'error', error=exc.error_code, **_after_write_facts(created, profile_id, rollback)
+        )
         raise
     except Exception as exc:
         store.mark(plan, PlanStatus.FAILED)
-        audit.write('error', error=type(exc).__name__)
+        audit.write(
+            'error', error=type(exc).__name__, **_after_write_facts(created, profile_id, rollback)
+        )
         raise
 
-    applied = store.mark(plan, PlanStatus.APPLIED)
-    rollback = applied.rollback_plan()
-    store.save(rollback)
+    assert rollback is not None  # saved before the PUT
+    store.mark(plan, PlanStatus.APPLIED)
     audit.write('applied', profile_id=profile_id, rollback_plan_id=rollback.id)
     return {
         'applied': True,
@@ -245,6 +263,22 @@ async def apply_port_plan(
         'cli_rollback': rollback.cli_apply_command(),
         'requests': audit.requests,
     }
+
+
+def _after_write_facts(
+    created: bool, profile_id: str | None, rollback: PortChangePlan | None
+) -> dict[str, Any]:
+    """What an error record carries once requests have been sent.
+
+    The profile the POST created (an orphan if the PUT then failed) and the rollback plan
+    saved before the PUT (the undo if the PUT landed but its response was lost).
+    """
+    facts: dict[str, Any] = {}
+    if created and profile_id:
+        facts['created_profile_id'] = profile_id
+    if rollback is not None:
+        facts['rollback_plan_id'] = rollback.id
+    return facts
 
 
 def _created_id(response: Any) -> str:

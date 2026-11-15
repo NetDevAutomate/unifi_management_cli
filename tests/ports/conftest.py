@@ -87,6 +87,7 @@ class Site:
         self.posts: list[dict[str, Any]] = []
         self.next_profile_id = 'prof-new-1'
         self.put_response: httpx.Response | None = None
+        self.post_response: httpx.Response | None = None
 
     def routes(self) -> dict[str, Any]:
         return {
@@ -100,6 +101,8 @@ class Site:
         if request.method == 'POST':
             body = json.loads(request.content)
             self.posts.append(body)
+            if self.post_response is not None:
+                return self.post_response
             created = {**body, '_id': self.next_profile_id}
             self.profiles.append(created)
             return legacy([created])

@@ -299,3 +299,103 @@ async def test_default_factory_builds_a_fresh_client_with_explicit_credentials(
     client = await apply_mod.default_write_client()
     assert isinstance(client, UniFiClient)
     assert client._explicit_credentials is True  # never borrows the shared guarded client
+
+
+# --- the rollback plan (found by the 2026-11-15 review council) --------------------------
+
+
+async def test_rollback_of_a_created_profile_plan_carries_the_real_id_and_applies(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    """The stored forward plan keeps the placeholder id; its rollback must not."""
+    plan_id = await make_plan(
+        controller, store, native_network='Home LAN', tagged_networks=['255', '10']
+    )
+    result = await apply_port_plan(
+        plan_id,
+        Confirmer(Decision.ACCEPTED),
+        store=store,
+        client_factory=writer(controller),
+        audit_path=tmp_path / 'w.jsonl',
+    )
+    rollback = store.load(result['rollback_plan_id'])
+    target = next(e for e in rollback.before_overrides if e['port_idx'] == 4)
+    assert target['portconf_id'] == 'prof-new-1'
+    from unifi_mapper.ports.overrides import fingerprint
+
+    assert rollback.baseline_fingerprint == fingerprint(site.device['port_overrides'])
+
+    undone = await apply_port_plan(
+        rollback.id,
+        Confirmer(Decision.ACCEPTED),
+        store=store,
+        client_factory=writer(controller),
+        audit_path=tmp_path / 'w.jsonl',
+    )
+    assert undone['applied'] is True
+    assert site.device['port_overrides'][1]['portconf_id'] == ACCESS_HOME
+    assert len(site.posts) == 1, 'rollback never creates or deletes a profile'
+
+
+async def test_rollback_plan_is_saved_before_the_put_so_a_failed_verify_still_has_one(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    site.put_response = httpx.Response(200, json=legacy([site.device]))
+    audit = tmp_path / 'w.jsonl'
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=audit,
+        )
+    assert exc.value.error_code == VERIFY_FAILED
+    record = json.loads(audit.read_text().splitlines()[-1])
+    rollback = store.load(record['rollback_plan_id'])
+    assert rollback.after_overrides == store.load(plan_id).before_overrides
+    assert rollback.status is PlanStatus.PLANNED
+
+
+async def test_no_rollback_plan_is_saved_when_the_profile_post_fails(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(
+        controller, store, native_network='Home LAN', tagged_networks=['255']
+    )
+    site.post_response = httpx.Response(500, json={'meta': {'rc': 'error', 'msg': 'api.err'}})
+    with pytest.raises(Exception):  # noqa: B017 - any controller error; the point is the store
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w.jsonl',
+        )
+    assert [p.id for p in store.list()] == [plan_id]
+
+
+async def test_put_failure_after_profile_create_records_the_orphan_and_the_rollback(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    """Council Q1.7/Q1.8: an error after requests were sent must name what to clean up."""
+    plan_id = await make_plan(
+        controller, store, native_network='Home LAN', tagged_networks=['255']
+    )
+    site.put_response = httpx.Response(500, json={'meta': {'rc': 'error', 'msg': 'api.err'}})
+    audit = tmp_path / 'w.jsonl'
+    with pytest.raises(Exception):  # noqa: B017 - the controller error type is not the point
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=audit,
+        )
+    record = json.loads(audit.read_text().splitlines()[-1])
+    assert record['outcome'] == 'error'
+    assert record['created_profile_id'] == 'prof-new-1'
+    assert record['requests'] == [['POST', '/proxy/network/api/s/default/rest/portconf']]
+    assert store.load(record['rollback_plan_id']).status is PlanStatus.PLANNED
+    assert store.load(plan_id).status is PlanStatus.FAILED
