@@ -527,6 +527,65 @@ async def _run(fn: Callable[..., T], *args: Any) -> T:
         _request_audit.reset(token)
 
 
+def read_controller_query(
+    namespace: str,
+    suffix: str,
+    *,
+    method: str = 'GET',
+    parameters: dict[str, Any] | None = None,
+    timeout: float = 10.0,
+    deadline: float | None = None,
+) -> dict[str, Any]:
+    """Perform one guarded logical read for an asynchronous collector.
+
+    The caller runs this in ``run_blocking``. Pagination and delays stay with
+    that caller, so cancellation cannot leave an entire collection loop running.
+    The existing session may finish an admitted authentication/replay after
+    cancellation; its worker permit remains held until it actually exits.
+    """
+    from unifi_mapper.core.utils.readonly import ReadOnlyViolation
+    from unifi_mapper.diagnostic_reads import api_path, fetch, v2_path
+
+    if namespace not in ('legacy', 'v2', 'integration'):
+        raise ReadOnlyViolation('unsupported controller query namespace')
+    if '://' in suffix or suffix.startswith('//'):
+        raise ReadOnlyViolation('controller queries cannot name another origin')
+    if deadline is not None and time.monotonic() >= deadline:
+        raise TimeoutError('controller read deadline expired before admission')
+    token = _request_audit.set([])
+    try:
+        with _readonly_sync_client() as (client, site):
+            remaining = timeout if deadline is None else deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('controller read deadline expired during acquisition')
+            if namespace == 'legacy':
+                path = api_path(client, site, suffix)
+            elif namespace == 'v2':
+                path = v2_path(client, site, suffix)
+            else:
+                path = f'/proxy/network/integration/{suffix.lstrip("/")}'
+            result = fetch(
+                client,
+                path,
+                method=method,
+                params=parameters if method == 'GET' else None,
+                json_body=parameters if method == 'POST' else None,
+                timeout=min(timeout, remaining),
+                allow_redirects=False,
+            )
+            return {
+                'site': site,
+                'path': path,
+                'ok': result.ok,
+                'http_status': result.status,
+                'data': result.data,
+                'error': result.error,
+                'request_audit': list(_request_audit.get() or ()),
+            }
+    finally:
+        _request_audit.reset(token)
+
+
 def _mapped(fn: Callable[..., T], *args: Any) -> T:
     """Run ``fn`` and convert collector failures into specific ToolErrors."""
     from unifi_mapper.core.utils.readonly import ReadOnlyViolation

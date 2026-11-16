@@ -1,0 +1,892 @@
+{
+  "format": "ap-room-upgrade-semantic-cases",
+  "version": 1,
+  "planning_only": true,
+  "semantics": {
+    "input": "Each case is one evaluator invocation. Expand its optional fixture, then replace the explicit dotted paths in set. These are semantic evidence names, not proposed public JSON field names.",
+    "expected": "Assert the listed atoms, feature groups, observations, opportunities and exclusions through the public result. Unlisted output is unconstrained; unlisted input remains absent. Do not infer successful atoms from omissions.",
+    "fixtures": "All controller observations and TEST-AP hardware/rules below are synthetic. Only vendor-2026-10-29 contains retrieved product claims. TEST-AP power reservations deliberately use the PSE boundary and are not U7 Pro specifications.",
+    "statuses": [
+      "Met",
+      "NotMet",
+      "Unknown",
+      "NotApplicable"
+    ],
+    "feature_statuses": [
+      "Ready",
+      "NotReady",
+      "Unconfirmed",
+      "NotApplicable"
+    ],
+    "atomic_precedence": "Explicit current failure is NotMet; missing, stale or conflicting evidence is Unknown; explicit applicability rule may yield NotApplicable.",
+    "group_precedence": "Applicable NotMet wins; else applicable Unknown; else at least one applicable Met; else no applicable requirements.",
+    "forbidden_claims": [
+      "predicted_throughput_gain",
+      "predicted_latency_gain",
+      "purchase_recommendation",
+      "physical_room_occupancy"
+    ]
+  },
+  "catalogues": {
+    "vendor-2026-10-29": {
+      "kind": "retrieved-vendor-claims",
+      "retrieved_at": "2026-10-29",
+      "entries": {
+        "U6-Pro": {
+          "source_url": "https://techspecs.ui.com/unifi/wifi/u6-pro",
+          "bands_ghz": [
+            2.4,
+            5
+          ],
+          "spatial_streams_by_band": {
+            "2.4": 2,
+            "5": 4
+          },
+          "ethernet_max_mbps": 1000,
+          "power_method_label": "PoE",
+          "maximum_device_consumption_w": 13,
+          "minimum_network_version": "6.0.45",
+          "advertised_coverage_m2": 140
+        },
+        "U7-Pro": {
+          "source_url": "https://techspecs.ui.com/unifi/wifi/u7-pro",
+          "bands_ghz": [
+            2.4,
+            5,
+            6
+          ],
+          "spatial_streams_by_band": {
+            "2.4": 2,
+            "5": 2,
+            "6": 2
+          },
+          "ethernet_max_mbps": 2500,
+          "power_method_label": "PoE+",
+          "maximum_device_consumption_w": 21,
+          "minimum_network_version": "8.0.28",
+          "advertised_coverage_m2": 140
+        }
+      }
+    },
+    "synthetic-feature-rules": {
+      "kind": "synthetic-test-evidence",
+      "entries": {
+        "TEST-AP": {
+          "bands_ghz": [
+            2.4,
+            5,
+            6
+          ],
+          "ethernet_max_mbps": 2500,
+          "minimum_network_version": "1.0.0",
+          "accepted_supply_families": [
+            "TEST-SUPPLY-A"
+          ],
+          "reserved_power": {
+            "watts": 21,
+            "boundary": "PSE"
+          },
+          "six_ghz": {
+            "minimum_network_version": "1.0.0",
+            "minimum_firmware_version": "1.0.0",
+            "accepted_security_modes": [
+              "TEST-SECURE"
+            ],
+            "requires_pmf": true,
+            "allowed_regions": [
+              "TEST-REGION"
+            ]
+          },
+          "mlo": {
+            "supported": true,
+            "minimum_network_version": "1.0.0",
+            "minimum_firmware_version": "1.0.0",
+            "accepted_security_modes": [
+              "TEST-SECURE"
+            ],
+            "requires_pmf": true,
+            "required_bands_ghz": [
+              5,
+              6
+            ],
+            "allowed_regions": [
+              "TEST-REGION"
+            ]
+          },
+          "mesh": {
+            "supported": true,
+            "accepted_peer_families": [
+              "TEST-MESH-A"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "fixtures": {
+    "ready-synthetic-installation": {
+      "catalogue_ref": "synthetic-feature-rules",
+      "request": {
+        "current_ap_mac": "02:00:00:00:00:01",
+        "replacement_ap_mac": "02:00:00:00:00:02",
+        "candidate_model": "TEST-AP",
+        "site": "test-site"
+      },
+      "time": "2026-10-29T12:00:00Z",
+      "controller": {
+        "network_version": "1.0.0",
+        "region": "TEST-REGION"
+      },
+      "replacement": {
+        "firmware_version": "1.0.0"
+      },
+      "attachment": {
+        "switch_mac": "02:00:00:00:00:10",
+        "port": 8,
+        "current_ap_attachment_confirmed": true,
+        "supply_family": "TEST-SUPPLY-A",
+        "poe_enabled": true,
+        "per_port_limit": {
+          "watts": 30,
+          "boundary": "PSE"
+        },
+        "local_port_max_mbps": 2500,
+        "effective_profile_id": "profile-a",
+        "port_table": {
+          "port_idx": 8,
+          "portconf_id": "profile-a",
+          "speed": 1000,
+          "autoneg": true
+        },
+        "profiles": {
+          "profile-a": {
+            "autoneg": true
+          }
+        },
+        "port_overrides": [],
+        "physical_link_proof": null
+      },
+      "power": {
+        "budget": {
+          "watts": 100,
+          "boundary": "PSE"
+        },
+        "observed_total": {
+          "watts": 80,
+          "boundary": "PSE",
+          "complete": true
+        },
+        "old_ap_draw": {
+          "watts": 10,
+          "boundary": "PSE",
+          "switch_mac": "02:00:00:00:00:10",
+          "port": 8
+        },
+        "replacement_relationship_confirmed": true,
+        "observation_time": "2026-10-29T11:59:50Z"
+      },
+      "wlan": {
+        "id": "wlan-a",
+        "enabled": true,
+        "bands_ghz": [
+          5,
+          6
+        ],
+        "security_mode": "TEST-SECURE",
+        "pmf": true,
+        "mlo_enabled": true,
+        "ap_selection": {
+          "mode": "all",
+          "explicit": true
+        },
+        "vlan_id": 20,
+        "vlan_path": {
+          "complete": true,
+          "carried_vlans": [
+            20
+          ]
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "upgrade-01-exact-address-demonstrated-visitor",
+      "input": {
+        "catalogue_ref": "vendor-2026-10-29",
+        "time": "2026-10-29T12:00:00Z",
+        "request": {
+          "site": "test-site",
+          "current_ap_mac": "02:00:00:00:00:01",
+          "candidate_model": "U7-Pro",
+          "history_hours": 48
+        },
+        "history": {
+          "status": "Partial",
+          "stop_reason": "page_limit",
+          "associations": [
+            {
+              "site": "test-site",
+              "client_mac": "02-00-00-00-00-AA",
+              "ap_mac": "02:00:00:00:00:01",
+              "time": "2026-10-28T12:00:00Z"
+            }
+          ]
+        },
+        "clients": [
+          {
+            "site": "test-site",
+            "mac": "02:00:00:00:00:aa",
+            "ap_mac": "02:00:00:00:00:03",
+            "band_ghz": 6,
+            "radio_proto": "be",
+            "time": "2026-10-29T12:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "atoms": {
+          "client.02:00:00:00:00:aa.target_visit": {
+            "status": "Met",
+            "reason": "EXPLICIT_TARGET_ASSOCIATION"
+          },
+          "client.02:00:00:00:00:aa.six_ghz_demonstrated": {
+            "status": "Met",
+            "reason": "EXACT_ADDRESS_EXPLICIT_BAND"
+          },
+          "client.02:00:00:00:00:aa.mlo_demonstrated": {
+            "status": "Unknown",
+            "reason": "PROTOCOL_IS_NOT_MLO_EVIDENCE"
+          }
+        },
+        "opportunities": {
+          "six_ghz": "ObservedOpportunity",
+          "demonstrated_recent_visitor_count": 1,
+          "count_is_lower_bound": true
+        },
+        "observations": {
+          "wifi7_demonstrated_addresses": [
+            "02:00:00:00:00:aa"
+          ]
+        },
+        "excluded_claims": [
+          "all_clients_capable",
+          "physical_room_occupancy"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-02-shared-hostname-is-not-identity",
+      "input": {
+        "time": "2026-10-29T12:00:00Z",
+        "request": {
+          "site": "test-site",
+          "current_ap_mac": "02:00:00:00:00:01",
+          "history_hours": 48
+        },
+        "history": {
+          "status": "Complete",
+          "associations": [
+            {
+              "site": "test-site",
+              "client_mac": "02:00:00:00:00:aa",
+              "ap_mac": "02:00:00:00:00:01",
+              "time": "2026-10-28T12:00:00Z"
+            }
+          ]
+        },
+        "clients": [
+          {
+            "site": "test-site",
+            "mac": "02:00:00:00:00:aa",
+            "hostname": "phone-a",
+            "band_ghz": 5,
+            "time": "2026-10-29T12:00:00Z"
+          },
+          {
+            "site": "test-site",
+            "mac": "02:00:00:00:00:bb",
+            "hostname": "phone-a",
+            "band_ghz": 6,
+            "time": "2026-10-29T12:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "atoms": {
+          "client.02:00:00:00:00:aa.six_ghz_demonstrated": {
+            "status": "Unknown",
+            "reason": "NO_EXACT_ADDRESS_SIX_GHZ_EVIDENCE"
+          }
+        },
+        "opportunities": {
+          "demonstrated_recent_visitor_count": 0,
+          "unknown_recent_visitor_count": 1
+        },
+        "excluded_claims": [
+          "hostname_join",
+          "client_aa_incapable_of_six_ghz"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-03-channel-alone-does-not-prove-band",
+      "input": {
+        "time": "2026-10-29T12:00:00Z",
+        "request": {
+          "site": "test-site",
+          "current_ap_mac": "02:00:00:00:00:01",
+          "history_hours": 48
+        },
+        "history": {
+          "associations": [
+            {
+              "site": "test-site",
+              "client_mac": "02:00:00:00:00:aa",
+              "ap_mac": "02:00:00:00:00:01",
+              "time": "2026-10-28T12:00:00Z"
+            }
+          ]
+        },
+        "clients": [
+          {
+            "site": "test-site",
+            "mac": "02:00:00:00:00:aa",
+            "channel": 5,
+            "band_ghz": null,
+            "radio_proto": "ax",
+            "time": "2026-10-29T12:00:00Z"
+          }
+        ]
+      },
+      "expected": {
+        "atoms": {
+          "client.02:00:00:00:00:aa.six_ghz_demonstrated": {
+            "status": "Unknown",
+            "reason": "CHANNEL_ONLY_BAND_EVIDENCE"
+          }
+        },
+        "observations": {
+          "client_band_ghz": null
+        },
+        "opportunities": {
+          "demonstrated_recent_visitor_count": 0
+        },
+        "excluded_claims": [
+          "channel_based_band_guess",
+          "client_aa_incapable_of_six_ghz"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-04-u6-to-u7-hardware-tradeoff",
+      "input": {
+        "catalogue_ref": "vendor-2026-10-29",
+        "request": {
+          "current_model": "U6-Pro",
+          "candidate_model": "U7-Pro"
+        }
+      },
+      "expected": {
+        "atoms": {
+          "candidate_known": {
+            "status": "Met",
+            "reason": "EXACT_CATALOGUE_MODEL"
+          }
+        },
+        "observations": {
+          "added_bands_ghz": [
+            6
+          ],
+          "ethernet_max_mbps": {
+            "current": 1000,
+            "candidate": 2500
+          },
+          "spatial_streams_5_ghz": {
+            "current": 4,
+            "candidate": 2
+          },
+          "advertised_coverage_m2": {
+            "current": 140,
+            "candidate": 140
+          }
+        },
+        "opportunities": {
+          "new_band_available_in_hardware": true,
+          "higher_ethernet_ceiling_in_hardware": true,
+          "coverage_improvement": "Unknown"
+        },
+        "tradeoff_reasons": [
+          "FEWER_FIVE_GHZ_SPATIAL_STREAMS"
+        ],
+        "excluded_claims": [
+          "predicted_throughput_gain",
+          "predicted_throughput_loss",
+          "measured_coverage_improvement"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-05-unknown-candidate-is-not-fuzzy-matched",
+      "input": {
+        "catalogue_ref": "vendor-2026-10-29",
+        "request": {
+          "current_model": "U6-Pro",
+          "candidate_model": "U7-Pro-Unknown"
+        },
+        "current_health": {
+          "online": true,
+          "last_seen": "2026-10-29T12:00:00Z"
+        }
+      },
+      "expected": {
+        "atoms": {
+          "candidate_known": {
+            "status": "Unknown",
+            "reason": "MODEL_NOT_IN_CATALOGUE"
+          }
+        },
+        "features": {
+          "adoption": "Unconfirmed"
+        },
+        "observations": {
+          "comparison_available": false,
+          "current_health_retained": true
+        },
+        "excluded_claims": [
+          "candidate_is_u7_pro",
+          "candidate_incompatible",
+          "audit_failed"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-06-explicit-override-beats-forced-profile",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "attachment.profiles.profile-a": {
+          "autoneg": false,
+          "speed": 1000
+        },
+        "attachment.port_overrides": [
+          {
+            "port_idx": 8,
+            "autoneg": true
+          }
+        ],
+        "attachment.port_table.autoneg": false
+      },
+      "expected": {
+        "atoms": {
+          "multigig_port_capable": {
+            "status": "Met",
+            "reason": "EXPLICIT_PORT_CAPABILITY"
+          },
+          "multigig_configuration": {
+            "status": "Met",
+            "reason": "OVERRIDE_AUTONEG_ENABLED"
+          },
+          "multigig_physical_link": {
+            "status": "Unknown",
+            "reason": "REPLACEMENT_LINK_NOT_MEASURED"
+          }
+        },
+        "features": {
+          "adoption": "Ready",
+          "multigig": "Unconfirmed"
+        },
+        "observations": {
+          "effective_autoneg": true,
+          "effective_autoneg_source": "override",
+          "effective_forced_speed_mbps": null
+        },
+        "excluded_claims": [
+          "replacement_negotiates_2500"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-07-forced-gigabit-blocks-multigig-only",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "attachment.profiles.profile-a": {
+          "autoneg": false,
+          "speed": 1000
+        },
+        "attachment.port_table.autoneg": false
+      },
+      "expected": {
+        "atoms": {
+          "multigig_configuration": {
+            "status": "NotMet",
+            "reason": "FORCED_RATE_BELOW_CANDIDATE_CEILING"
+          },
+          "multigig_physical_link": {
+            "status": "Unknown",
+            "reason": "REPLACEMENT_LINK_NOT_MEASURED"
+          }
+        },
+        "features": {
+          "adoption": "Ready",
+          "multigig": "NotReady"
+        },
+        "observations": {
+          "effective_forced_speed_mbps": 1000,
+          "effective_autoneg_source": "profile"
+        },
+        "actions": [
+          "REVIEW_ATTACHMENT_PORT_RATE_CONFIGURATION"
+        ],
+        "excluded_claims": [
+          "cannot_power_or_adopt_ap",
+          "unknown_link_requirement_discarded"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-08-ample-budget-does-not-prove-port-supply",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "attachment.supply_family": null
+      },
+      "expected": {
+        "atoms": {
+          "power_supply_family": {
+            "status": "Unknown",
+            "reason": "PER_PORT_SUPPLY_UNVERIFIED"
+          },
+          "power_budget_projection": {
+            "status": "Met",
+            "reason": "COMPARABLE_REPLACEMENT_PROJECTION_WITHIN_BUDGET"
+          }
+        },
+        "features": {
+          "adoption": "Unconfirmed"
+        },
+        "observations": {
+          "projected_total_w": 91,
+          "projected_remaining_w": 9,
+          "projection_boundary": "PSE",
+          "projection_basis": "observed_load"
+        },
+        "excluded_claims": [
+          "supply_proven_by_total_budget",
+          "guaranteed_worst_case_headroom"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-09-reclaim-only-confirmed-old-measured-draw",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "power.old_ap_nameplate_max_w": 13
+      },
+      "expected": {
+        "atoms": {
+          "replacement_draw_reclaim": {
+            "status": "Met",
+            "reason": "EXACT_SUPPLYING_PORT_AND_REPLACEMENT"
+          },
+          "power_budget_projection": {
+            "status": "Met",
+            "reason": "COMPARABLE_REPLACEMENT_PROJECTION_WITHIN_BUDGET"
+          }
+        },
+        "observations": {
+          "reclaimed_w": 10,
+          "other_observed_load_w": 70,
+          "projected_total_w": 91,
+          "projected_remaining_w": 9,
+          "projection_boundary": "PSE"
+        },
+        "excluded_claims": [
+          "reclaim_nameplate_13_w",
+          "treat_observed_load_as_worst_case"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-10-pse-budget-and-pd-demand-are-not-directly-comparable",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "candidate_power_evidence": {
+          "watts": 21,
+          "boundary": "PD",
+          "replaces_catalogue_reservation": true,
+          "conversion_rule": null
+        }
+      },
+      "expected": {
+        "atoms": {
+          "power_budget_projection": {
+            "status": "Unknown",
+            "reason": "POWER_MEASUREMENT_BOUNDARY_MISMATCH"
+          }
+        },
+        "features": {
+          "adoption": "Unconfirmed"
+        },
+        "observations": {
+          "other_observed_load_w": 70,
+          "candidate_reported_demand_w": 21,
+          "candidate_demand_boundary": "PD",
+          "projected_total_w": null,
+          "projected_remaining_w": null
+        },
+        "excluded_claims": [
+          "projected_total_91_w",
+          "implicit_conversion_factor",
+          "guaranteed_power_margin"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-11-disabled-mlo-does-not-block-six-ghz",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "wlan.mlo_enabled": false
+      },
+      "expected": {
+        "atoms": {
+          "six_ghz_band_enabled": {
+            "status": "Met",
+            "reason": "EXPLICIT_SSID_BAND"
+          },
+          "six_ghz_security": {
+            "status": "Met",
+            "reason": "KNOWN_RULE_SATISFIED"
+          },
+          "mlo_enabled": {
+            "status": "NotMet",
+            "reason": "MLO_DISABLED"
+          }
+        },
+        "features": {
+          "adoption": "Ready",
+          "existing_wlan": "Ready",
+          "six_ghz": "Ready",
+          "mlo": "NotReady"
+        },
+        "excluded_claims": [
+          "six_ghz_requires_mlo",
+          "client_mlo_demonstrated"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-12-new-replacement-missing-from-selected-ap-group",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "wlan.ap_selection": {
+          "mode": "selected_groups",
+          "group_ids": [
+            "group-a"
+          ],
+          "groups": {
+            "group-a": {
+              "ap_macs": [
+                "02:00:00:00:00:01"
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "atoms": {
+          "replacement_ap_membership": {
+            "status": "NotMet",
+            "reason": "REPLACEMENT_NOT_IN_SELECTED_AP_GROUP"
+          }
+        },
+        "features": {
+          "adoption": "Ready",
+          "existing_wlan": "NotReady",
+          "six_ghz": "NotReady",
+          "mlo": "NotReady"
+        },
+        "actions": [
+          "INCLUDE_REPLACEMENT_AP_IN_SELECTED_GROUP"
+        ],
+        "excluded_claims": [
+          "inherits_old_ap_group_automatically",
+          "group_configuration_changed"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-13-current-former-mesh-and-cycle-remain-distinct",
+      "fixture": "ready-synthetic-installation",
+      "set": {
+        "mesh": {
+          "inventory_status": "Complete",
+          "hop_limit": 16,
+          "current_edges": [
+            {
+              "child_mac": "02:00:00:00:00:31",
+              "parent_mac": "02:00:00:00:00:01",
+              "peer_family": "TEST-MESH-A"
+            },
+            {
+              "child_mac": "02:00:00:00:00:01",
+              "parent_mac": "02:00:00:00:00:31",
+              "peer_family": "TEST-MESH-A"
+            },
+            {
+              "child_mac": "02:00:00:00:00:32",
+              "parent_mac": "02:00:00:00:00:03",
+              "peer_family": "TEST-MESH-A"
+            }
+          ],
+          "historical_edges": [
+            {
+              "child_mac": "02:00:00:00:00:32",
+              "parent_mac": "02:00:00:00:00:01",
+              "time": "2026-10-28T12:00:00Z"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "atoms": {
+          "mesh_descendants_complete": {
+            "status": "Unknown",
+            "reason": "MESH_GRAPH_CYCLE"
+          },
+          "mesh_replacement_association": {
+            "status": "Unknown",
+            "reason": "POST_REPLACEMENT_ASSOCIATION_UNOBSERVED"
+          }
+        },
+        "features": {
+          "mesh": "Unconfirmed"
+        },
+        "observations": {
+          "direct_current_dependants": [
+            "02:00:00:00:00:31"
+          ],
+          "former_dependants_now_elsewhere": [
+            "02:00:00:00:00:32"
+          ],
+          "traversal_complete": false,
+          "target_in_its_own_descendants": false
+        },
+        "actions": [
+          "VERIFY_CURRENT_MESH_DEPENDANTS_AFTER_REPLACEMENT"
+        ],
+        "excluded_claims": [
+          "former_dependant_is_current",
+          "complete_descendant_inventory",
+          "infinite_traversal"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-14-eight-day-old-wan-reference",
+      "input": {
+        "time": "2026-10-29T12:00:00Z",
+        "wan": {
+          "run_time": "2026-10-21T12:00:00Z",
+          "status": "success",
+          "down_mbps": 1100,
+          "up_mbps": 100
+        }
+      },
+      "expected": {
+        "atoms": {
+          "wan_reference_dated": {
+            "status": "Met",
+            "reason": "VALID_RECORDED_RUN_TIME"
+          },
+          "current_wan_capacity": {
+            "status": "Unknown",
+            "reason": "HISTORICAL_TEST_IS_NOT_CURRENT_CAPACITY"
+          }
+        },
+        "observations": {
+          "wan_age_seconds": 691200,
+          "wan_reference_historical": true,
+          "recorded_down_mbps": 1100
+        },
+        "excluded_claims": [
+          "current_download_speed_1100_mbps",
+          "new_speedtest_started",
+          "predicted_throughput_gain"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-15-same-currency-price-exceeds-budget",
+      "input": {
+        "time": "2026-10-29T12:00:00Z",
+        "price": {
+          "amount_minor": 18500,
+          "currency": "GBP",
+          "quoted_at": "2026-10-29",
+          "tax_included": true,
+          "shipping_included": false,
+          "source": "caller"
+        },
+        "budget": {
+          "amount_minor": 15000,
+          "currency": "GBP"
+        }
+      },
+      "expected": {
+        "atoms": {
+          "price_budget_comparable": {
+            "status": "Met",
+            "reason": "MATCHING_CURRENCY"
+          }
+        },
+        "observations": {
+          "value_context": "ExceedsBudget",
+          "quoted_amount_over_budget_minor": 3500,
+          "delivery_cost_known": false,
+          "source": "caller"
+        },
+        "excluded_claims": [
+          "total_delivered_cost_18500",
+          "purchase_recommendation",
+          "computed_roi"
+        ]
+      }
+    },
+    {
+      "id": "upgrade-16-currency-mismatch-withholds-price-arithmetic",
+      "input": {
+        "price": {
+          "amount_minor": 18500,
+          "currency": "GBP",
+          "quoted_at": "2026-10-29",
+          "tax_included": true,
+          "shipping_included": true,
+          "source": "caller"
+        },
+        "budget": {
+          "amount_minor": 20000,
+          "currency": "EUR"
+        },
+        "exchange_rate": null
+      },
+      "expected": {
+        "atoms": {
+          "price_budget_comparable": {
+            "status": "Unknown",
+            "reason": "CURRENCY_MISMATCH"
+          }
+        },
+        "observations": {
+          "value_context": "InsufficientEvidence",
+          "quoted_amount_over_budget_minor": null
+        },
+        "excluded_claims": [
+          "within_budget",
+          "implicit_exchange_rate",
+          "exchange_rate_lookup",
+          "purchase_recommendation"
+        ]
+      }
+    }
+  ],
+  "arbitrated_against": "2026-10-29-ap-room-audit-design.md"
+}

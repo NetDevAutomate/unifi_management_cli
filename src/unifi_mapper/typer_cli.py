@@ -7202,5 +7202,195 @@ def _load_expectations(path: Path) -> list[dict[str, Any]]:
     return data
 
 
+@diagnose_app.command('room', help='Alias for ap-room: audit an AP and compare an upgrade.')
+@diagnose_app.command('ap-room')
+def diagnose_ap_room(
+    ap: str = typer.Argument(..., help='Exact AP name, MAC or IP'),
+    history_hours: int = typer.Option(24, min=1, max=168),
+    sample_seconds: int = typer.Option(0, help='0 for a snapshot, or 30–180 seconds'),
+    compare_model: Optional[str] = typer.Option(
+        None, '--compare-model', '--compare', help='Exact replacement model alias'
+    ),
+    compare_ap: Optional[str] = typer.Option(
+        None, '--compare-ap', help='Compare observations with another exact AP name, MAC or IP'
+    ),
+    include_client: Optional[list[str]] = typer.Option(None, help='Additional exact client MAC'),
+    price: Optional[str] = typer.Option(None, help='Caller quote, e.g. GBP:185.00'),
+    quote_date: Optional[str] = typer.Option(None, help='Quote date in ISO format'),
+    price_includes_tax: Optional[bool] = typer.Option(
+        None, '--price-includes-tax/--price-excludes-tax'
+    ),
+    price_includes_delivery: Optional[bool] = typer.Option(
+        None, '--price-includes-delivery/--price-excludes-delivery'
+    ),
+    budget: Optional[str] = typer.Option(None, help='Caller budget, e.g. GBP:200.00'),
+    replacement_mac: Optional[str] = typer.Option(None),
+    candidate_firmware: Optional[str] = typer.Option(None),
+    lan_destination: Optional[str] = typer.Option(None, help='Exact destination client MAC'),
+    mounting: Optional[str] = typer.Option(None, help='ceiling or wall'),
+    environment: Optional[str] = typer.Option(None, help='indoor or outdoor'),
+    json_output: bool = typer.Option(False, '--json', help='Emit the structured report'),
+    markdown: bool = typer.Option(False, '--markdown', help='Emit a Markdown report'),
+):
+    """Audit one AP, optionally sample counters and compare an upgrade. Read-only."""
+    from .core.utils.errors import ToolError
+    from .diagnostics.ap_room import service
+    from .diagnostics.ap_room.request import AuditRequest, InstallationIntent, Money, PriceQuote
+    from pydantic import ValidationError
+
+    def money_parts(value: str) -> dict[str, str]:
+        currency, separator, amount = value.partition(':')
+        if not separator:
+            raise typer.BadParameter('money must use CURRENCY:AMOUNT')
+        return {'currency': currency, 'amount': amount}
+
+    if json_output and markdown:
+        raise typer.BadParameter('--json and --markdown are mutually exclusive')
+    if compare_ap is not None:
+        model_options = (
+            compare_model,
+            price,
+            quote_date,
+            price_includes_tax,
+            price_includes_delivery,
+            budget,
+            replacement_mac,
+            candidate_firmware,
+            lan_destination,
+            mounting,
+            environment,
+        )
+        if include_client or any(value is not None for value in model_options):
+            raise typer.BadParameter(
+                'cannot combine --compare-ap with model-upgrade, client or price options'
+            )
+        _compare_rooms_cli(ap, compare_ap, history_hours, sample_seconds, json_output, markdown)
+        return
+    if price is None and any(
+        item is not None for item in (quote_date, price_includes_tax, price_includes_delivery)
+    ):
+        raise typer.BadParameter('quote metadata requires --price')
+    try:
+        quote = (
+            PriceQuote.model_validate(
+                {
+                    **money_parts(price),
+                    'quoted_at': quote_date,
+                    'includes_tax': price_includes_tax,
+                    'includes_delivery': price_includes_delivery,
+                }
+            )
+            if price is not None
+            else None
+        )
+        intent_data = {
+            'replacement_mac': replacement_mac,
+            'candidate_firmware': candidate_firmware,
+            'lan_destination': lan_destination,
+            'mounting': mounting,
+            'environment': environment,
+        }
+        intent = (
+            InstallationIntent.model_validate(intent_data)
+            if any(value is not None for value in intent_data.values())
+            else None
+        )
+        request = AuditRequest(
+            ap=ap,
+            history_hours=history_hours,
+            sample_seconds=sample_seconds,
+            compare_model=compare_model,
+            include_clients=tuple(include_client or ()),
+            price_quote=quote,
+            budget=Money.model_validate(money_parts(budget)) if budget else None,
+            installation=intent,
+        )
+    except ValidationError as error:
+        messages = '; '.join(item['msg'] for item in error.errors(include_input=False))
+        raise typer.BadParameter(messages) from None
+
+    async def run_for_cli():
+        try:
+            return await service.default_auditor().run(request)
+        except ToolError as error:
+            if error.error_code == 'INVALID_PARAMETERS':
+                return error
+            raise
+
+    try:
+        report = _run_analysis(run_for_cli)
+    except KeyboardInterrupt:
+        err_console.print('AP audit interrupted.')
+        raise typer.Exit(code=130) from None
+    if isinstance(report, ToolError):
+        raise typer.BadParameter(report.message)
+    if json_output:
+        typer.echo(json.dumps(report.to_json_dict(), indent=2, allow_nan=False))
+    else:
+        from .diagnostics.ap_room.render import render_report
+
+        typer.echo(render_report(report, markdown=markdown))
+    if report.execution == 'deadline':
+        raise typer.Exit(code=1)
+
+
+def _compare_rooms_cli(
+    ap: str,
+    reference_ap: str,
+    history_hours: int,
+    sample_seconds: int,
+    json_output: bool,
+    markdown: bool,
+) -> None:
+    """Run the paired AP service through the same guarded command boundary."""
+    from .core.utils.errors import ToolError
+    from .diagnostics.ap_room import compare
+
+    if json_output and markdown:
+        raise typer.BadParameter('--json and --markdown are mutually exclusive')
+
+    async def run_for_cli():
+        try:
+            return await compare.compare_ap_rooms(
+                ap, reference_ap, history_hours=history_hours, sample_seconds=sample_seconds
+            )
+        except ToolError as error:
+            if error.error_code == 'INVALID_PARAMETERS':
+                return error
+            raise
+
+    try:
+        report = _run_analysis(run_for_cli)
+    except KeyboardInterrupt:
+        err_console.print('AP comparison interrupted.')
+        raise typer.Exit(code=130) from None
+    if isinstance(report, ToolError):
+        raise typer.BadParameter(report.message)
+    if json_output:
+        typer.echo(json.dumps(report.to_json_dict(), indent=2, allow_nan=False))
+    else:
+        try:
+            typer.echo(compare.render_comparison(report, markdown=markdown))
+        except ToolError as error:
+            _fail(error.message)
+    if report.execution == 'deadline':
+        raise typer.Exit(code=1)
+
+
+@diagnose_app.command('compare-rooms')
+def diagnose_compare_rooms(
+    ap: str = typer.Argument(..., help='First exact AP name, MAC or IP'),
+    reference_ap: str = typer.Argument(..., help='Second exact AP name, MAC or IP'),
+    history_hours: int = typer.Option(24, min=1, max=168),
+    sample_seconds: int = typer.Option(
+        0, help='0 for snapshots, or 30–180 shared sampling seconds'
+    ),
+    json_output: bool = typer.Option(False, '--json'),
+    markdown: bool = typer.Option(False, '--markdown'),
+) -> None:
+    """Compare two actual APs using shared read-only observations."""
+    _compare_rooms_cli(ap, reference_ap, history_hours, sample_seconds, json_output, markdown)
+
+
 if __name__ == '__main__':
     app()

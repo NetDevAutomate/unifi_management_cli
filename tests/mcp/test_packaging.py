@@ -9,17 +9,23 @@ rebuild test also needs PyPI: it fills an empty uv cache in ``tmp_path``.
 The cache-key test is offline and always runs.
 """
 
+import json
 import pytest
 import shutil
 import subprocess
+import sys
 import tomllib
+import yaml
 import zipfile
+from hashlib import sha256
 from pathlib import Path
 from tests.mcp.conftest import ORIGINAL_ENVIRON
 
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFESTS_SRC = ROOT / 'src' / 'unifi_mapper' / 'mcp' / 'manifests'
+AP_CATALOGUE_MEMBER = 'unifi_mapper/diagnostics/ap_room/data/ap-capabilities.v1.yaml'
+AP_CATALOGUE_SRC = ROOT / 'src' / AP_CATALOGUE_MEMBER
 ENTRY_POINT = 'unifi-mcp = unifi_mapper.mcp.server:main'
 # What a local-path uvx build must be keyed on, so a source edit reaches the next launch.
 REQUIRED_CACHE_KEYS = ('pyproject.toml', 'src/**/*.py', 'src/**/*.yaml')
@@ -50,6 +56,7 @@ def _clean_env() -> dict[str, str]:
 
 @pytest.mark.slow
 def test_wheel_ships_every_manifest_and_the_entry_point(tmp_path: Path) -> None:
+    """Package the manifests and AP catalogue, then load the catalogue from the wheel."""
     proc = subprocess.run(
         [_uv(), 'build', '--wheel', '--out-dir', str(tmp_path), str(ROOT)],
         capture_output=True,
@@ -69,6 +76,49 @@ def test_wheel_ships_every_manifest_and_the_entry_point(tmp_path: Path) -> None:
     shipped = {n for n in names if n.startswith('unifi_mapper/mcp/manifests/')}
     assert shipped == expected
     assert ENTRY_POINT in entry_text.splitlines()
+    assert AP_CATALOGUE_MEMBER in names
+
+    # Import directly from the built wheel, outside the checkout. Isolated mode ignores
+    # PYTHONPATH and the current directory; the explicit wheel path must supply the package.
+    # This catches a resource that exists in src/ but is missing or unusable after install.
+    probe = """
+import json
+import sys
+from hashlib import sha256
+from importlib.resources import files
+
+sys.path.insert(0, sys.argv[1])
+import unifi_mapper.diagnostics.ap_room as package
+from unifi_mapper.diagnostics.ap_room.catalogue import BundledCatalogue
+
+assert package.__file__.startswith(sys.argv[1] + '/'), package.__file__
+resource = files(package).joinpath('data', 'ap-capabilities.v1.yaml')
+catalogue = BundledCatalogue()
+assert not catalogue.unavailable
+assert catalogue.document.entries
+for entry in catalogue.document.entries:
+    for alias in (entry.model, *entry.aliases):
+        match = catalogue.lookup(alias)
+        assert match.status == 'Complete' and match.entry == entry
+print(json.dumps({
+    'resource_sha256': sha256(resource.read_bytes()).hexdigest(),
+    'models': sorted(entry.model for entry in catalogue.document.entries),
+}))
+"""
+    loaded = subprocess.run(
+        [sys.executable, '-I', '-c', probe, str(wheel)],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env=_clean_env(),
+        timeout=30,
+    )
+    assert loaded.returncode == 0, loaded.stdout + loaded.stderr
+    source_bytes = AP_CATALOGUE_SRC.read_bytes()
+    assert json.loads(loaded.stdout) == {
+        'resource_sha256': sha256(source_bytes).hexdigest(),
+        'models': sorted(entry['model'] for entry in yaml.safe_load(source_bytes)['entries']),
+    }
 
 
 @pytest.mark.slow

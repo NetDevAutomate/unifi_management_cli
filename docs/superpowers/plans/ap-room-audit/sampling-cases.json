@@ -1,0 +1,2533 @@
+{
+  "fixture_schema_version": 1,
+  "purpose": "Planning fixtures for the public AP room audit; no production schema is assumed.",
+  "time_basis": {
+    "baseline_device_observation_epoch": 1793275200,
+    "utc": "2026-10-29T12:00:00Z",
+    "monotonic_zero_corresponds_to_epoch": 1793275200
+  },
+  "semantics": {
+    "snapshots": "Controller-shaped synthetic records; band and channel_width_mhz are explicit fixture facts which the builder maps to the public normalized evidence contract.",
+    "expected_metrics": "Semantic assertions, independent of unfinished report attribute names; compare only named metrics.",
+    "missing": "An omitted counter is absent, not zero. JSON null means unavailable expected output.",
+    "ratio": "100 * delta_tx_retries / delta_tx_packets, with no clamping and no inference of packet-loss probability.",
+    "invalid_interval": "No derived rate is emitted for the invalid subject. Valid unrelated subjects survive.",
+    "zero_traffic": "Continuous fresh zero counters permit zero raw deltas; a retry ratio remains unavailable.",
+    "cancellation": "External cancellation returns no report or checkpoint API; boundary doubles observe admitted logical queries, delivered reader results and worker lifecycle. An admitted auth/replay may complete.",
+    "reason_codes": "Stable semantic vocabulary proposed for arbitration; the fixture projection may map approved implementation codes one-to-one."
+  },
+  "cases": [
+    {
+      "id": "S01",
+      "title": "AP and switch rates use their own observation clocks",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275180,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1600,
+                    "tx_retries": 112
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8120,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_tx_packets": 600,
+            "delta_tx_retries": 12,
+            "tx_packets_per_second": 6.0,
+            "retry_ratio_available": true,
+            "retry_attempt_ratio_percent": 2.0,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "switch_port",
+              "owner_mac": "02:00:00:00:02:01",
+              "port_index": 5
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 120,
+            "delta_rx_errors": 6,
+            "rx_errors_per_second": 0.05,
+            "delta_rx_bytes": 600000,
+            "rx_bytes_per_second": 5000.0,
+            "rx_bits_per_second": 40000.0
+          }
+        ],
+        "shared_snapshot_pair": [
+          "baseline",
+          "followup"
+        ],
+        "received_time_gap_seconds": 102
+      }
+    },
+    {
+      "id": "S02",
+      "title": "Fresh traffic and explicit zero retries retain exact large integer counters",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": "9007199254740993",
+                    "tx_retries": 0
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": "9007199254741094",
+                    "tx_retries": 0
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_tx_packets": 101,
+            "delta_tx_retries": 0,
+            "tx_packets_per_second": 1.01,
+            "retry_ratio_available": true,
+            "retry_attempt_ratio_percent": 0.0,
+            "healthy_inference_from_ratio_alone": false
+          }
+        ],
+        "numeric_parsing": "exact_integral_decimal_without_float_roundtrip"
+      }
+    },
+    {
+      "id": "S03",
+      "title": "An absent retry counter is not an explicit zero",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 0
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1600
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_packet_counters",
+            "elapsed_seconds": 100,
+            "delta_tx_packets": 600,
+            "delta_tx_retries": null,
+            "tx_packets_per_second": 6.0,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false,
+            "retry_ratio_validity": "Unknown",
+            "retry_ratio_reason": "required_counter_missing"
+          },
+          {
+            "subject": {
+              "kind": "switch_port",
+              "owner_mac": "02:00:00:00:02:01",
+              "port_index": 5
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_rx_errors": 6,
+            "rx_errors_per_second": 0.06,
+            "delta_rx_bytes": 600000,
+            "rx_bytes_per_second": 6000.0,
+            "rx_bits_per_second": 48000.0
+          }
+        ],
+        "missing_input_fields": [
+          "followup.devices[0].vap_table[0].tx_retries"
+        ],
+        "sampling_completeness": "Partial"
+      }
+    },
+    {
+      "id": "S04",
+      "title": "Observed AP reboot invalidates its counters while the switch remains valid",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 20,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 40,
+                    "tx_retries": 1
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Unknown",
+            "reason": "owner_reboot",
+            "elapsed_seconds": null,
+            "delta_tx_packets": null,
+            "delta_tx_retries": null,
+            "tx_packets_per_second": null,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "switch_port",
+              "owner_mac": "02:00:00:00:02:01",
+              "port_index": 5
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_rx_errors": 6,
+            "rx_errors_per_second": 0.06,
+            "delta_rx_bytes": 600000,
+            "rx_bytes_per_second": 6000.0,
+            "rx_bits_per_second": 48000.0
+          }
+        ],
+        "sampling_completeness": "Partial",
+        "reason_precedence": "owner_reboot_before_counter_regression"
+      }
+    },
+    {
+      "id": "S05",
+      "title": "Counter regression invalidates a same-identity same-channel VAP",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 80,
+                    "tx_retries": 3
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Unknown",
+            "reason": "counter_regression",
+            "elapsed_seconds": null,
+            "delta_tx_packets": null,
+            "delta_tx_retries": null,
+            "tx_packets_per_second": null,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "switch_port",
+              "owner_mac": "02:00:00:00:02:01",
+              "port_index": 5
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_rx_errors": 6,
+            "rx_errors_per_second": 0.06,
+            "delta_rx_bytes": 600000,
+            "rx_bytes_per_second": 6000.0,
+            "rx_bits_per_second": 48000.0
+          }
+        ],
+        "sampling_completeness": "Partial"
+      }
+    },
+    {
+      "id": "S06",
+      "title": "A same-SSID same-channel replacement cannot borrow the old BSSID baseline",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  },
+                  {
+                    "radio": "6e",
+                    "band": "6GHz",
+                    "channel": 5,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  },
+                  {
+                    "radio": "6e",
+                    "band": "6GHz",
+                    "bssid": "02:00:00:00:16:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 5,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 2000,
+                    "tx_retries": 200
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  },
+                  {
+                    "radio": "6e",
+                    "band": "6GHz",
+                    "channel": 5,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "6e",
+                    "band": "6GHz",
+                    "bssid": "02:00:00:00:16:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 5,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 2500,
+                    "tx_retries": 210
+                  },
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:02",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1600,
+                    "tx_retries": 112
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Unknown",
+            "reason": "vap_disappeared",
+            "elapsed_seconds": null,
+            "delta_tx_packets": null,
+            "delta_tx_retries": null,
+            "tx_packets_per_second": null,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:02",
+              "band": "5GHz"
+            },
+            "interval_validity": "Unknown",
+            "reason": "vap_baseline_missing",
+            "elapsed_seconds": null,
+            "delta_tx_packets": null,
+            "delta_tx_retries": null,
+            "tx_packets_per_second": null,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:16:01",
+              "band": "6GHz"
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_tx_packets": 500,
+            "delta_tx_retries": 10,
+            "tx_packets_per_second": 5.0,
+            "retry_ratio_available": true,
+            "retry_attempt_ratio_percent": 2.0,
+            "healthy_inference_from_ratio_alone": false
+          }
+        ],
+        "sampling_completeness": "Partial",
+        "must_not_aggregate_old_and_new_vap_counters": true,
+        "explicit_band_required": true
+      }
+    },
+    {
+      "id": "S07",
+      "title": "Same BSSID with changed radio configuration is not a comparable interval",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 44,
+                    "ht": 40
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 44,
+                    "channel_width_mhz": 40,
+                    "tx_packets": 1600,
+                    "tx_retries": 112
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Unknown",
+            "reason": "radio_configuration_changed",
+            "elapsed_seconds": null,
+            "delta_tx_packets": null,
+            "delta_tx_retries": null,
+            "tx_packets_per_second": null,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "switch_port",
+              "owner_mac": "02:00:00:00:02:01",
+              "port_index": 5
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_rx_errors": 6,
+            "rx_errors_per_second": 0.06,
+            "delta_rx_bytes": 600000,
+            "rx_bytes_per_second": 6000.0,
+            "rx_bits_per_second": 48000.0
+          }
+        ],
+        "sampling_completeness": "Partial"
+      }
+    },
+    {
+      "id": "S08",
+      "title": "Successful later HTTP read with unchanged AP inform is not fresh sampling",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1600,
+                    "tx_retries": 112
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Unknown",
+            "reason": "owner_observation_not_advancing",
+            "elapsed_seconds": null,
+            "delta_tx_packets": null,
+            "delta_tx_retries": null,
+            "tx_packets_per_second": null,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "switch_port",
+              "owner_mac": "02:00:00:00:02:01",
+              "port_index": 5
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_rx_errors": 6,
+            "rx_errors_per_second": 0.06,
+            "delta_rx_bytes": 600000,
+            "rx_bytes_per_second": 6000.0,
+            "rx_bits_per_second": 48000.0
+          }
+        ],
+        "sampling_completeness": "Partial"
+      }
+    },
+    {
+      "id": "S09",
+      "title": "A fresh quiet interval has known zero deltas but no retry ratio",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Valid",
+            "reason": "no_traffic",
+            "elapsed_seconds": 100,
+            "delta_tx_packets": 0,
+            "delta_tx_retries": 0,
+            "tx_packets_per_second": 0.0,
+            "retry_ratio_available": false,
+            "retry_attempt_ratio_percent": null,
+            "healthy_inference_from_ratio_alone": false
+          }
+        ],
+        "current_radio_health": "NotDetermined",
+        "zero_traffic_is_not_measured_zero_retry_ratio": true
+      }
+    },
+    {
+      "id": "S10",
+      "title": "Retry attempts may exceed transmitted packets and must not be clamped",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1100,
+                    "tx_retries": 201
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_tx_packets": 100,
+            "delta_tx_retries": 101,
+            "tx_packets_per_second": 1.0,
+            "retry_ratio_available": true,
+            "retry_attempt_ratio_percent": 101.0,
+            "healthy_inference_from_ratio_alone": false
+          }
+        ],
+        "ratio_interpretation": "retry_attempts_per_transmitted_packet_percent",
+        "packet_loss_probability": null,
+        "must_not_clamp_to_100": true
+      }
+    },
+    {
+      "id": "S11",
+      "title": "One shared followup survives optional timeout and bounded incomplete history",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0,
+          "history_page_size": 2,
+          "history_max_pages_per_source": 2,
+          "history_retained_matches_limit": 200,
+          "optional_request_timeout_seconds": 10,
+          "total_budget_seconds": 170
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "followup",
+            "site": "default",
+            "request_started_monotonic": 102,
+            "request_completed_monotonic": 104,
+            "received_epoch": 1793275304,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 5100,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1600,
+                    "tx_retries": 112
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275300,
+                "uptime": 8100,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 16,
+                    "rx_bytes": 1600000,
+                    "tx_bytes": 2200000
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "history": {
+          "requested_since_epoch": 1793188904,
+          "requested_until_epoch": 1793275304,
+          "source_overrides": {
+            "admin_activity": {
+              "max_pages": 1
+            }
+          },
+          "stat_event_pages": [
+            [
+              {
+                "_id": "event-a",
+                "time": 1793275190,
+                "key": "EVT_WU_Connected",
+                "ap": "02:00:00:00:01:01",
+                "user": "02:00:00:00:21:01",
+                "radio": "na"
+              },
+              {
+                "_id": "event-b",
+                "time": 1793275180,
+                "key": "EVT_WU_Connected",
+                "ap": "02:00:00:00:01:99",
+                "user": "02:00:00:00:21:99",
+                "radio": "na"
+              }
+            ],
+            [
+              {
+                "_id": "event-a",
+                "time": 1793275190,
+                "key": "EVT_WU_Connected",
+                "ap": "02:00:00:00:01:01",
+                "user": "02:00:00:00:21:01",
+                "radio": "na"
+              },
+              {
+                "_id": "event-b",
+                "time": 1793275180,
+                "key": "EVT_WU_Connected",
+                "ap": "02:00:00:00:01:99",
+                "user": "02:00:00:00:21:99",
+                "radio": "na"
+              }
+            ]
+          ],
+          "admin_activity_pages": [
+            [
+              {
+                "_id": "admin-a",
+                "timestamp": 1793275170000,
+                "device_mac": "02:00:00:00:01:01",
+                "key": "DEVICE_CONFIG_CHANGED"
+              },
+              {
+                "_id": "admin-b",
+                "timestamp": 1793275160000,
+                "device_mac": "02:00:00:00:01:99",
+                "key": "DEVICE_CONFIG_CHANGED"
+              }
+            ]
+          ]
+        },
+        "script": [
+          {
+            "at_monotonic": 0,
+            "action": "start_device_list_read",
+            "snapshot_id": "baseline"
+          },
+          {
+            "at_monotonic": 2,
+            "action": "accept_device_list_response",
+            "snapshot_id": "baseline"
+          },
+          {
+            "at_monotonic": 10,
+            "action": "start_optional_read",
+            "source": "wan_health"
+          },
+          {
+            "at_monotonic": 20,
+            "action": "raise_source_timeout",
+            "source": "wan_health",
+            "worker_exited": true
+          },
+          {
+            "at_monotonic": 102,
+            "action": "start_device_list_read",
+            "snapshot_id": "followup"
+          },
+          {
+            "at_monotonic": 104,
+            "action": "accept_device_list_response",
+            "snapshot_id": "followup"
+          },
+          {
+            "at_monotonic": 105,
+            "action": "receive_history_page",
+            "source": "stat_event",
+            "page": 0
+          },
+          {
+            "at_monotonic": 107,
+            "action": "receive_history_page",
+            "source": "stat_event",
+            "page": 1
+          },
+          {
+            "at_monotonic": 109,
+            "action": "receive_history_page",
+            "source": "admin_activity",
+            "page": 0
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [
+          {
+            "subject": {
+              "kind": "vap",
+              "owner_mac": "02:00:00:00:01:01",
+              "bssid": "02:00:00:00:11:01",
+              "band": "5GHz"
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_tx_packets": 600,
+            "delta_tx_retries": 12,
+            "tx_packets_per_second": 6.0,
+            "retry_ratio_available": true,
+            "retry_attempt_ratio_percent": 2.0,
+            "healthy_inference_from_ratio_alone": false
+          },
+          {
+            "subject": {
+              "kind": "switch_port",
+              "owner_mac": "02:00:00:00:02:01",
+              "port_index": 5
+            },
+            "interval_validity": "Valid",
+            "reason": "fresh_continuous_counters",
+            "elapsed_seconds": 100,
+            "delta_rx_errors": 6,
+            "rx_errors_per_second": 0.06,
+            "delta_rx_bytes": 600000,
+            "rx_bytes_per_second": 6000.0,
+            "rx_bits_per_second": 48000.0
+          }
+        ],
+        "overall_result": "Report",
+        "sampling_completeness": "Complete",
+        "device_list_requests_started": 2,
+        "device_list_responses_accepted": 2,
+        "shared_snapshot_pair": [
+          "baseline",
+          "followup"
+        ],
+        "sample_due_monotonic": 102,
+        "sample_started_monotonic": 102,
+        "elapsed_wall_between_receipts_seconds": 102,
+        "sources": {
+          "stat_event": {
+            "completeness": "Partial",
+            "reason": "repeated_page",
+            "pages_received": 2,
+            "unique_records": 2
+          },
+          "admin_activity": {
+            "completeness": "Partial",
+            "reason": "page_limit",
+            "pages_received": 1,
+            "unique_records": 2
+          },
+          "wan_health": {
+            "completeness": "Unknown",
+            "reason": "source_timeout"
+          }
+        },
+        "history_display_truncated": false,
+        "history_retained_matching_events": 2,
+        "history_retention_covers_requested_window": "Unknown",
+        "valid_facts_preserved": [
+          "target_identity",
+          "baseline_attachment",
+          "radio_interval",
+          "port_interval"
+        ],
+        "history_requested_until_epoch": 1793275304
+      }
+    },
+    {
+      "id": "S12",
+      "title": "External cancellation during the second read preserves only accepted evidence",
+      "input": {
+        "selector": "02:00:00:00:01:01",
+        "site": "default",
+        "requested_sample_interval_seconds": 100,
+        "policy": {
+          "freshness_limit_seconds": 120,
+          "future_timestamp_tolerance_seconds": 0,
+          "total_budget_seconds": 170
+        },
+        "snapshots": [
+          {
+            "id": "baseline",
+            "site": "default",
+            "request_started_monotonic": 0,
+            "request_completed_monotonic": 2,
+            "received_epoch": 1793275202,
+            "devices": [
+              {
+                "_id": "ap-a",
+                "name": "AP A",
+                "type": "uap",
+                "model": "U7-Pro",
+                "mac": "02:00:00:00:01:01",
+                "ip": "192.0.2.11",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 5000,
+                "version": "fixture-firmware-1",
+                "radio_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "channel": 36,
+                    "ht": 80
+                  }
+                ],
+                "vap_table": [
+                  {
+                    "radio": "na",
+                    "band": "5GHz",
+                    "bssid": "02:00:00:00:11:01",
+                    "wlanconf_id": "wlan-a",
+                    "essid": "Example WLAN",
+                    "channel": 36,
+                    "channel_width_mhz": 80,
+                    "tx_packets": 1000,
+                    "tx_retries": 100
+                  }
+                ],
+                "uplink": {
+                  "type": "wire",
+                  "uplink_mac": "02:00:00:00:02:01",
+                  "uplink_remote_port": 5,
+                  "speed": 1000
+                }
+              },
+              {
+                "_id": "switch-a",
+                "name": "Switch A",
+                "type": "usw",
+                "model": "Fixture Switch",
+                "mac": "02:00:00:00:02:01",
+                "ip": "192.0.2.12",
+                "state": 1,
+                "last_seen": 1793275200,
+                "uptime": 8000,
+                "version": "fixture-firmware-1",
+                "port_table": [
+                  {
+                    "port_idx": 5,
+                    "up": true,
+                    "speed": 1000,
+                    "connected_device_mac": "02:00:00:00:01:01",
+                    "rx_errors": 10,
+                    "rx_bytes": 1000000,
+                    "tx_bytes": 2000000
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "late_unaccepted_snapshot": {
+          "id": "followup",
+          "site": "default",
+          "request_started_monotonic": 102,
+          "request_completed_monotonic": 110,
+          "received_epoch": 1793275310,
+          "devices": [
+            {
+              "_id": "ap-a",
+              "name": "AP A",
+              "type": "uap",
+              "model": "U7-Pro",
+              "mac": "02:00:00:00:01:01",
+              "ip": "192.0.2.11",
+              "state": 1,
+              "last_seen": 1793275300,
+              "uptime": 5100,
+              "version": "fixture-firmware-1",
+              "radio_table": [
+                {
+                  "radio": "na",
+                  "band": "5GHz",
+                  "channel": 36,
+                  "ht": 80
+                }
+              ],
+              "vap_table": [
+                {
+                  "radio": "na",
+                  "band": "5GHz",
+                  "bssid": "02:00:00:00:11:01",
+                  "wlanconf_id": "wlan-a",
+                  "essid": "Example WLAN",
+                  "channel": 36,
+                  "channel_width_mhz": 80,
+                  "tx_packets": 1600,
+                  "tx_retries": 112
+                }
+              ],
+              "uplink": {
+                "type": "wire",
+                "uplink_mac": "02:00:00:00:02:01",
+                "uplink_remote_port": 5,
+                "speed": 1000
+              }
+            },
+            {
+              "_id": "switch-a",
+              "name": "Switch A",
+              "type": "usw",
+              "model": "Fixture Switch",
+              "mac": "02:00:00:00:02:01",
+              "ip": "192.0.2.12",
+              "state": 1,
+              "last_seen": 1793275300,
+              "uptime": 8100,
+              "version": "fixture-firmware-1",
+              "port_table": [
+                {
+                  "port_idx": 5,
+                  "up": true,
+                  "speed": 1000,
+                  "connected_device_mac": "02:00:00:00:01:01",
+                  "rx_errors": 16,
+                  "rx_bytes": 1600000,
+                  "tx_bytes": 2200000
+                }
+              ]
+            }
+          ]
+        },
+        "script": [
+          {
+            "at_monotonic": 0,
+            "action": "start_device_list_read",
+            "snapshot_id": "baseline"
+          },
+          {
+            "at_monotonic": 2,
+            "action": "accept_device_list_response",
+            "snapshot_id": "baseline"
+          },
+          {
+            "at_monotonic": 102,
+            "action": "start_device_list_read",
+            "snapshot_id": "followup"
+          },
+          {
+            "at_monotonic": 103,
+            "action": "cancel_caller"
+          },
+          {
+            "at_monotonic": 110,
+            "action": "release_blocked_worker_with_late_response",
+            "snapshot_id": "followup"
+          }
+        ]
+      },
+      "expected": {
+        "metrics": [],
+        "overall_result": "CancelledError",
+        "normal_report_returned": false,
+        "device_list_requests_started": 2,
+        "device_list_responses_accepted": 1,
+        "late_response_discarded": true,
+        "worker_permits_held_after_cancellation": 1,
+        "worker_permits_held_after_worker_exit": 0,
+        "cli_exit_code": 130,
+        "mcp_partial_response_guaranteed": false,
+        "post_cancellation_logical_queries_admitted": 0,
+        "public_checkpoint_api_required": false
+      }
+    }
+  ],
+  "arbitrated_against": "2026-10-29-ap-room-audit-design.md"
+}

@@ -140,6 +140,12 @@ unifi-mapper diagnose wan-history --limit 24
 # Every AP's TX retry rate over 30 s (two device reads, reset-aware; at most 240 s)
 unifi-mapper diagnose ap-retries --radio na --interval 30 --threshold 10
 
+# One exact AP's clients, history and replacement prerequisites, with one passive sample
+unifi-mapper diagnose ap-room "Office AP" --sample-seconds 60 --compare-model U7-Pro --json
+
+# Compare two actual APs through shared baseline and follow-up reads
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP" --sample-seconds 100 --json
+
 # One AP's 2.4 GHz counters every 60 s, 6 times, beside a known-good AP, as a ticket report
 # (CLI only; Ctrl-C writes the samples so far and exits 130; --ping-clients adds SSH pings)
 unifi-mapper diagnose ap-health "AP 1" --reference "AP 2" --essid "SSID A" --output ap-1.md
@@ -169,12 +175,109 @@ unifi-mapper backup verify ~/Downloads/network-backup.unf
 unifi-mapper controller events --since-hours 1 --category security --max-events 50
 ```
 
-`diagnose device-stats`, `diagnose ap-retries` and the `controller` commands read the
-controller through the same read-only transport as the MCP server, so a write would be refused
+`diagnose device-stats`, `diagnose ap-retries`, `diagnose ap-room`, `diagnose room`,
+`diagnose compare-rooms` and the `controller`
+commands read the controller through the same read-only transport as the MCP server, so a write would be refused
 before it left the machine. Secret values never reach their output: `controller config --json`
 lists what it removed by key path in `sanitised_paths`, never by value. `controller
 config-changes` dates each object by the creation time its ID records, so an edit to an older
 object does not appear; `controller events` shows the edits, in the admin-activity system log.
+
+### AP room audit
+
+`diagnose room AP` is an alias for `diagnose ap-room AP`. Both read one exact AP's identity,
+clients, history, attachment, WLANs and dated WAN evidence. Names match in full without
+regard to case; MAC and IP selectors are
+normalized. A duplicate name requires an exact MAC. It does not start a scan, speedtest,
+ping or other active probe, and does not change settings or associations.
+
+```bash
+# Snapshot, with the default 24-hour requested history
+unifi-mapper diagnose ap-room "Office AP"
+
+# The room and model-option aliases are equivalent
+unifi-mapper diagnose room "Office AP" --compare U7-Pro
+
+# One shared follow-up device snapshot; all interval metrics use this pair
+unifi-mapper diagnose ap-room "Office AP" --history-hours 48 --sample-seconds 60 --markdown
+
+# Caller-supplied quote and installation assumptions for a model comparison
+unifi-mapper diagnose ap-room "Office AP" --compare-model U7-Pro \
+  --include-client aa:bb:cc:dd:ee:ff \
+  --price GBP:185.00 --quote-date 2026-10-29 \
+  --price-includes-tax --price-includes-delivery --budget GBP:200.00 \
+  --replacement-mac 02:00:00:00:00:07 --candidate-firmware 8.3.2 \
+  --lan-destination 02:00:00:00:00:20 --mounting ceiling --environment indoor --json
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `AP` | Required exact adopted AP name, full MAC or IP |
+| `--history-hours` | Requested history window, 1–168 hours; default 24; controller retention may be shorter |
+| `--sample-seconds` | `0` for a snapshot (default), or an integer 30–180 for one follow-up sample |
+| `--compare-model` / `--compare` | Exact catalogue model or alias; currently `U6-Pro`, `UAP6MP` (U6-Pro), or `U7-Pro` |
+| `--compare-ap` | Exact second AP name, MAC or IP; produces the actual AP comparison described below |
+| `--include-client` | Repeat for up to 20 distinct full client MACs; a caller assertion, not proof the client visited this AP |
+| `--price` | Caller quote as `CURRENCY:AMOUNT`, with a three-letter currency and exact nonnegative decimal amount |
+| `--quote-date` | Quote date as `YYYY-MM-DD`; requires `--price` |
+| `--price-includes-tax` / `--price-excludes-tax` | Declare tax coverage; omitted means unknown; requires `--price` |
+| `--price-includes-delivery` / `--price-excludes-delivery` | Declare delivery coverage; omitted means unknown; requires `--price` |
+| `--budget` | Caller budget in the same `CURRENCY:AMOUNT` form; currencies are never converted |
+| `--replacement-mac` | Explicit replacement AP MAC, used for identity-dependent prerequisites |
+| `--candidate-firmware` | Caller-supplied candidate firmware version |
+| `--lan-destination` | Exact destination client MAC for the LAN path assessment |
+| `--mounting` | Caller installation intent: `ceiling` or `wall` |
+| `--environment` | Caller installation intent: `indoor` or `outdoor` |
+| `--json` | Full structured report |
+| `--markdown` | Markdown summary; mutually exclusive with `--json`; default output is plain text |
+
+Use price and installation inputs with `--compare-model` for the replacement assessment;
+the quote date and firmware in the example are illustrative inputs, not verified market or
+device facts.
+The [AP room audit guide](../guides/ap-room-audit.md) explains the report and the catalogue's
+unverified fields. A comparison can remain `Unconfirmed` even when the model is present.
+
+The default audit allowance is 90 seconds for a snapshot, or the requested sample interval
+plus 70 seconds (at most 250), with five seconds reserved for report finalization. An earlier
+caller deadline can shorten it. Each read has a nominal 10-second attempt timeout, bounded
+by the remaining allowance. An admitted authentication refresh or replay can finish after
+the caller stops waiting; its late result is discarded and its worker permit is retained
+until it finishes.
+
+If collection reaches its deadline after accepting the initial inventory, the command
+prints the accepted evidence with `execution: deadline` and exits 1. If no inventory was
+accepted, it returns an error. A finished audit can contain warnings, `Unknown` or `Partial`
+sections and still exit 0; this is not an all-clear verdict. Invalid options exit 2.
+Ctrl-C exits 130 with an interruption message and does not promise a partial report.
+
+### Compare actual APs
+
+```bash
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP"
+unifi-mapper diagnose compare-rooms "Office AP" "Reference AP" --sample-seconds 100 --json
+unifi-mapper diagnose room "Office AP" --compare-ap "Reference AP" \
+  --history-hours 48 --sample-seconds 100 --markdown
+```
+
+Both positional arguments to `diagnose compare-rooms` are exact adopted AP names, MACs or
+IPs and must resolve to distinct APs. The command accepts `--history-hours` (1–168, default
+24), `--sample-seconds` (0 for snapshots or 30–180), and mutually exclusive `--json` /
+`--markdown` output options. `diagnose room AP --compare-ap REFERENCE_AP` and
+`diagnose ap-room AP --compare-ap REFERENCE_AP` produce the same result.
+
+The pair shares the initial and optional follow-up device reads. Its compact report
+compares observed bands, radios, current client counts, uplinks and valid interval
+metrics, retaining freshness, per-AP source coverage and each metric owner's time window.
+Partial client counts are lower bounds. Numeric differences mean reference minus first AP
+and require compatible valid measurements with equal owner windows.
+
+Neither observed model needs a catalogue entry. Different clients and locations mean this
+is an observational comparison, so it cannot establish a speed or coverage winner.
+`--compare-ap` rejects model comparison, client-inclusion, price, budget and installation
+options; those belong to the replacement-model assessment. The single-AP audit's
+sampling, deadline and interruption rules also apply.
+
+### Longer AP and client investigations
 
 `diagnose ap-health` and `diagnose client-connectivity` are CLI only (no MCP tool: a run is
 too long for one MCP call, and the probes use SSH). `ap-health` takes 1-60 samples 30-600 s
@@ -595,6 +698,9 @@ Every command on the `unifi-mapper` entry point. All are read-only unless noted.
 | `diagnose wan-history` | The recorded WAN speedtest results, newest first |
 | `diagnose device-stats` | One device's CPU, memory, load, uptime, radios and per-VAP TX counters |
 | `diagnose ap-retries` | Every AP's per-VAP TX retry rate over an interval (two device reads) |
+| `diagnose ap-room` | One exact AP's clients, history, passive sample and optional replacement prerequisites; `--json` or `--markdown` |
+| `diagnose room` | Alias for `diagnose ap-room`; `--compare` aliases `--compare-model`, and `--compare-ap` compares another actual AP |
+| `diagnose compare-rooms` | Two exact APs' observed radios, clients, uplinks and interval metrics from shared controller reads; `--json` or `--markdown` |
 | `diagnose ap-health` | One AP's 2.4 GHz counters sampled over time beside a reference AP (CLI only; `--ping-clients` uses SSH) |
 | `diagnose client-connectivity` | One client's lookup, AP counters, gateway ping, DNS, HTTP and flows, capped at 120 s (SSH) |
 | `diagnose inter-vlan` | Inter-VLAN routing and firewall verdict between two endpoints |
@@ -644,10 +750,10 @@ Exit codes, across the commands:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Done; a diagnosis found no fault |
-| 1 | An error, reported as one line on stderr (a traceback only with `--debug`, without local variables): a failed read or connection, missing data, or a value a command checks once it runs, such as a `gateway` probe's URL, hostname or interface, or a `diagnose bandwidth` target. Some diagnoses (`diagnose client-connectivity`, for example) also exit 1 when they find a fault or a check could not run |
+| 0 | Done; some report commands, including `diagnose ap-room`, can finish with warnings or unknown evidence, so inspect the report |
+| 1 | An error, reported as one line on stderr (a traceback only with `--debug`, without local variables): a failed read or connection, missing data, or a value a command checks once it runs, such as a `gateway` probe's URL, hostname or interface, or a `diagnose bandwidth` target. Some diagnoses (`diagnose client-connectivity`, for example) also exit 1 when they find a fault or a check could not run. `diagnose ap-room` also exits 1 after printing an accepted partial report when its collection deadline expires |
 | 2 | A usage error, before anything is read: an unknown option, a value outside an option's stated range, a file option naming a directory, an `--output` that can't be written; or an invalid path or value given to a command that contacts nothing (`backup verify`, `diagnose wan-history`, the `vlan-traffic` readers) or to `controller events`' window. Also a check that failed: the validating commands (`analyze port-profiles`, `mtu`, `vlan-coverage`, `uplink-transparency`, `power-budget`, `link-speeds` and `port-profile-usage`, `diagnose all` and `inter-vlan`, `stp drift` and `validate-10g`) exit 2 when their validation fails, `stp apply` and `stp rollback` when a change failed, and `diagnose ap-health` when `--essid` names an SSID the target's 2.4 GHz radio does not carry (after the discovery read, before any sample) or when the printed report could not be written to `--output` |
-| 130 | Interrupted with Ctrl-C after a partial report was printed (`diagnose ap-health`) |
+| 130 | Interrupted with Ctrl-C; `diagnose ap-health` prints a partial report, while `diagnose ap-room` prints an interruption message without promising a report |
 
 > Invoke commands through the installed `unifi-mapper` script. `uv run python -m
 > unifi_mapper.typer_cli` also works, and a test asserts both paths expose the same command set.

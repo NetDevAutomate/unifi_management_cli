@@ -81,6 +81,15 @@ def test_the_declared_gaps_are_the_recorded_ones() -> None:
     assert len(mcp_gaps) == NOT_YET_BUILT_MCP_TOOLS, mcp_gaps
 
 
+def test_room_alias_has_the_canonical_audit_counterpart() -> None:
+    reason = CLI_ONLY.get('diagnose room', '')
+    assert category_of(reason) == 'alias'
+    assert 'alias' in CLI_ONLY_CATEGORIES
+    assert REPORT.matched['audit_ap_room'] == 'diagnose ap-room'
+    assert 'diagnose ap-room' in reason
+    assert 'audit_ap_room' in reason
+
+
 def test_the_raw_reads_are_the_network_and_protect_tools() -> None:
     raw = {t for t, r in REPORT.mcp_only.items() if category_of(r) == 'raw read'}
     categories = REGISTRY.get_categories()

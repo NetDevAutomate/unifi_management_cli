@@ -118,6 +118,8 @@ class Collection:
         json_body: Any = None,
         params: Optional[dict[str, Any]] = None,
         record_error: bool = True,
+        timeout: float | None = None,
+        allow_redirects: bool | None = None,
     ) -> FetchResult:
         """Read one endpoint, recording a failure under ``section``.
 
@@ -130,11 +132,21 @@ class Collection:
             params: Query-string parameters for a GET.
             record_error: Set False when a failure is expected and handled by the
                 caller (for example a 404 that triggers a fallback path).
+            timeout: Per-call socket timeout; None retains the client's setting.
+            allow_redirects: Optional redirect policy for this call only.
 
         Returns:
             The :class:`FetchResult`. Never raises except ReadOnlyViolation.
         """
-        result = fetch(client, path, method=method, json_body=json_body, params=params)
+        result = fetch(
+            client,
+            path,
+            method=method,
+            json_body=json_body,
+            params=params,
+            timeout=timeout,
+            allow_redirects=allow_redirects,
+        )
         if not result.ok and record_error:
             self.error(section, f'{method} {_strip_host(path)}: {result.error}')
         return result
@@ -147,6 +159,8 @@ def fetch(
     method: str = 'GET',
     json_body: Any = None,
     params: Optional[dict[str, Any]] = None,
+    timeout: float | None = None,
+    allow_redirects: bool | None = None,
 ) -> FetchResult:
     """Read one controller endpoint without raising on HTTP or transport errors.
 
@@ -155,11 +169,14 @@ def fetch(
             neither GET nor POST.
     """
     url = path if path.startswith(('http://', 'https://')) else f'{client.base_url}{path}'
+    options: dict[str, Any] = {'timeout': client.timeout if timeout is None else timeout}
+    if allow_redirects is not None:
+        options['allow_redirects'] = allow_redirects
     try:
         if method == 'GET':
-            response = client.session.get(url, params=params, timeout=client.timeout)
+            response = client.session.get(url, params=params, **options)
         elif method == 'POST':
-            response = client.session.post(url, json=json_body, timeout=client.timeout)
+            response = client.session.post(url, json=json_body, **options)
         else:
             raise ReadOnlyViolation(f'diagnostic reads use GET or POST queries only, not {method}')
     except ReadOnlyViolation:
@@ -168,7 +185,11 @@ def fetch(
         return FetchResult(ok=False, error=redact_text(f'{type(e).__name__}: {e}'))
 
     status = getattr(response, 'status_code', None)
-    if not isinstance(status, int) or status >= 400:
+    if (
+        not isinstance(status, int)
+        or status >= 400
+        or (allow_redirects is False and 300 <= status < 400)
+    ):
         body = getattr(response, 'text', '') or ''
         return FetchResult(
             ok=False,

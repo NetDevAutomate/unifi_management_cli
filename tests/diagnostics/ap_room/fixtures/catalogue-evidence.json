@@ -1,0 +1,52 @@
+{
+  "verified_date": "2026-10-29",
+  "method": "Compared with primary vendor technical pages retrieved earlier in this chat; only factual fields retained.",
+  "models": {
+    "U6-Pro": {
+      "source_url": "https://techspecs.ui.com/unifi/wifi/u6-pro",
+      "retrieved_text_sha256": "750a7f8d88630eb78afbc452d7b122332f4473d1124b58fdea006fbc5df9ab9f",
+      "facts": {
+        "source_url": "https://techspecs.ui.com/unifi/wifi/u6-pro",
+        "bands_ghz": [
+          2.4,
+          5
+        ],
+        "spatial_streams_by_band": {
+          "2.4": 2,
+          "5": 4
+        },
+        "ethernet_max_mbps": 1000,
+        "power_method_label": "PoE",
+        "maximum_device_consumption_w": 13,
+        "minimum_network_version": "6.0.45",
+        "advertised_coverage_m2": 140
+      },
+      "supply_ieee_standard": "Unknown unless separately sourced",
+      "pse_reservation_w": "Unknown unless separately sourced"
+    },
+    "U7-Pro": {
+      "source_url": "https://techspecs.ui.com/unifi/wifi/u7-pro",
+      "retrieved_text_sha256": "7e9d88cd42770719305968e6384c38f2699a5345dc68f672f77668474c8fb498",
+      "facts": {
+        "source_url": "https://techspecs.ui.com/unifi/wifi/u7-pro",
+        "bands_ghz": [
+          2.4,
+          5,
+          6
+        ],
+        "spatial_streams_by_band": {
+          "2.4": 2,
+          "5": 2,
+          "6": 2
+        },
+        "ethernet_max_mbps": 2500,
+        "power_method_label": "PoE+",
+        "maximum_device_consumption_w": 21,
+        "minimum_network_version": "8.0.28",
+        "advertised_coverage_m2": 140
+      },
+      "supply_ieee_standard": "Unknown unless separately sourced",
+      "pse_reservation_w": "Unknown unless separately sourced"
+    }
+  }
+}
