@@ -135,3 +135,6 @@ specs/
 .github/agents/
 .github/prompts/
 docs/solutions/
+
+# Playwright MCP browser console logs
+.playwright-mcp/
