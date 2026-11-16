@@ -5,6 +5,27 @@ The current release is 0.4.0; only the latest release is supported.
 
 ## [Unreleased]
 
+### Added
+
+- A contract suite for the ports tools over real MCP stdio (issue 109): `tests/contract/`
+  starts `unifi-mcp` as a subprocess on the direct surface, points it with `UNIFI_CONFIG` at a
+  localhost HTTPS stub serving scrubbed controller recordings (`fixtures/controller/`, pinned by
+  `MANIFEST.sha256`; `scripts/contract_manifest.py --write` regenerates it) and drives
+  `find_mac`, `inspect_switch_port`, `list_port_profiles`, `plan_port_change` and
+  `apply_port_plan` with the real `mcp` client, including the elicitation accept, decline and
+  absent cases, `PLAN_STALE`, `VERIFY_FAILED`, a PUT that fails after the profile POST, and the
+  no-op plan. Every write assertion reads the stub's request log. The recordings keep the
+  distribution that broke the first live run (five VPN networks and two WANs without a VLAN,
+  sparse `port_overrides`); `test_fixtures_are_scrubbed.py` fails on any non-`02:` MAC, any
+  address outside RFC 5737 or loopback, or an operator name. `scripts/
+  capture_controller_fixtures.py` records and scrubs a live controller (GETs only, behind the
+  read-only guard) and refuses to run without `--i-am-on-the-operator-machine`; only its scrub
+  is unit-tested. Marker `contract`; offline; part of the default `pytest` run (~20 s).
+- `UNIFI_PORT_PLAN_DIR` and `UNIFI_PORT_WRITE_AUDIT` move the port-plan store and the write
+  audit file (`~` expanded; blank means the default). Both are read when a store or an apply is
+  built, not at import, so a value from the MCP server's config file applies; the contract suite
+  points a real server at a scratch directory with them.
+
 ### Fixed
 
 - `apply_port_plan` saves the rollback plan after the gates pass and before the PUT, with a

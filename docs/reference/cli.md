@@ -410,6 +410,9 @@ agent's own connection.
 
 `UNIFI_HELD_PORTS` in the config file names ports no plan may change without saying so:
 `<switch>:<port>` pairs, comma-separated, where `<switch>` is a MAC or the device name.
+`UNIFI_PORT_PLAN_DIR` and `UNIFI_PORT_WRITE_AUDIT` move the plan directory and the write audit
+file (`~` expanded; blank means the default); set them where both the CLI and the MCP server
+read them, since the two must share one store.
 
 ## Fleet Audits (read-only)
 

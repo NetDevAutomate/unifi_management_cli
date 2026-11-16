@@ -243,6 +243,8 @@ Call it again with `offset: 200` for the last 30 clients (`next_offset` is then 
 | `UNIFI_MCP_CALL_AUDIT` | on: `$XDG_STATE_HOME/unifi_mapper/mcp-audit.jsonl` (default `~/.local/state/…`) | `on`/`true`/`1`/`default`; `off`/`false`/`0`/`none`; an absolute path (any case; `~` expanded) | a relative path or anything else: stderr warning; the call log is off |
 | `UNIFI_MCP_REQUEST_AUDIT` | unset (no request lines) | `on`/`true`/`1` (request lines in the call log); `off`/`false`/`0`/`none` or `default` (none); any other value: path of a separate JSON-lines file | `on` with the call log off: stderr warning; none |
 | `UNIFI_MCP_ENV` | `…/unifi_management_cli/prod.env` | path; read only by `scripts/unifi-mcp-launch.sh` | the script exits 1 |
+| `UNIFI_PORT_PLAN_DIR` | `~/.local/state/unifi_management_cli/port-plans` | a directory (`~` expanded); a plain setting, so the config file may set it too | — (created on first save) |
+| `UNIFI_PORT_WRITE_AUDIT` | `~/.local/state/unifi_management_cli/port-writes.jsonl` | a file path (`~` expanded); a plain setting like the row above | — (a failed append is logged, never hides the write) |
 | `XDG_CONFIG_HOME` | `~/.config` | directory | — |
 
 ### What the call log holds
@@ -617,10 +619,25 @@ match the fingerprint taken at plan time). Then, on a **fresh client built from 
 credentials**, never the shared read-only one: an optional `POST rest/portconf` for a new
 profile, one `PUT rest/device/{id}` with the whole merged array (every other port's entry
 field-identical), a re-read and a field-level verify (`VERIFY_FAILED`). Every attempt appends
-one line to `~/.local/state/unifi_management_cli/port-writes.jsonl`; the MCP call log records
-the call like any other. On success a rollback plan is saved and its CLI command returned, so
-the change can be undone from a terminal on another path if the port change cut the agent's
-own connection.
+one line to `~/.local/state/unifi_management_cli/port-writes.jsonl` (`UNIFI_PORT_WRITE_AUDIT`);
+the MCP call log records the call like any other. On success a rollback plan is saved and its
+CLI command returned, so the change can be undone from a terminal on another path if the port
+change cut the agent's own connection. The plan store and the audit file are the same for the
+server and the CLI; `UNIFI_PORT_PLAN_DIR` and `UNIFI_PORT_WRITE_AUDIT` move both (they are
+plain settings, so the config file can carry them), which is how the contract suite below runs
+a real server against a scratch directory.
+
+**How this path is tested.** `tests/contract/` (marker `contract`, part of the default run,
+about 20 s) starts `unifi-mcp` as a real subprocess on the direct surface, points it with
+`UNIFI_CONFIG` at a localhost HTTPS stub serving scrubbed recordings of a controller
+(`tests/contract/fixtures/controller/`, pinned by `MANIFEST.sha256`), and drives it with the
+real `mcp` client: `find_mac`, `inspect_switch_port`, `list_port_profiles`,
+`plan_port_change(native_network='1', …)` with the VPN networks present, and `apply_port_plan`
+with an elicitation callback that accepts, declines, or is absent, plus the stale, non-applying
+and failing PUT cases. Every write assertion reads the stub's request log. Issue 109 records
+why: two bugs reached a live controller with every in-process test green. What it cannot
+catch (a real controller's acceptance of the PUT, provisioning lag, link flaps, how a given
+agent host renders elicitation) stays on the human-run release checklist.
 
 Still CLI-only: renames for the naming standard, and everything else that writes.
 

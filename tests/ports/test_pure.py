@@ -261,3 +261,28 @@ def test_resolve_network_by_vid_is_still_ambiguous_between_two_switched_networks
     )
     with pytest.raises(ToolError, match='255'):
         resolve_network(nets, '255')
+
+
+# --- the state-path settings (issue 109: the contract suite points both at a tmp dir) -------
+
+
+def test_plan_dir_and_audit_path_follow_their_env_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from unifi_mapper.ports import apply as apply_mod
+    from unifi_mapper.ports import plan as plan_mod
+
+    monkeypatch.delenv(plan_mod.PLAN_DIR_ENV, raising=False)
+    monkeypatch.delenv(apply_mod.AUDIT_PATH_ENV, raising=False)
+    assert PortPlanStore().directory == plan_mod.DEFAULT_PLAN_DIR
+    assert apply_mod.default_audit_path() == apply_mod.DEFAULT_AUDIT_PATH
+
+    monkeypatch.setenv(plan_mod.PLAN_DIR_ENV, str(tmp_path / 'plans'))
+    monkeypatch.setenv(apply_mod.AUDIT_PATH_ENV, '~/writes.jsonl')
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert PortPlanStore().directory == tmp_path / 'plans'  # read at build time, not import
+    assert PortPlanStore(tmp_path / 'explicit').directory == tmp_path / 'explicit'
+    assert apply_mod.default_audit_path() == tmp_path / 'writes.jsonl'  # ~ expanded
+
+    monkeypatch.setenv(plan_mod.PLAN_DIR_ENV, '   ')
+    assert PortPlanStore().directory == plan_mod.DEFAULT_PLAN_DIR  # blank means unset

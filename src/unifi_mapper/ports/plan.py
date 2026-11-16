@@ -8,13 +8,16 @@ one port changes, and a fingerprint of the before-array so apply can refuse a pl
 device has moved on from (``PLAN_STALE``). A plan is immutable once written; its
 ``status`` is the only field the store updates.
 
-Plans live under ``~/.local/state/unifi_management_cli/port-plans/`` so that a plan made
-over MCP can be applied from the CLI on another path (Wi-Fi) if the port change cuts the
-agent's own connection.
+Plans live under ``~/.local/state/unifi_management_cli/port-plans/`` (or ``UNIFI_PORT_PLAN_DIR``)
+so that a plan made over MCP can be applied from the CLI on another path (Wi-Fi) if the port
+change cuts the agent's own connection. The MCP server and the CLI must read the same
+directory, so the override is a plain setting: in the environment, or in the config file both
+load.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 from datetime import UTC, datetime
@@ -26,6 +29,9 @@ from unifi_mapper.ports.overrides import overrides_diff
 
 
 DEFAULT_PLAN_DIR = Path('~/.local/state/unifi_management_cli/port-plans').expanduser()
+#: Overrides the plan directory (a path; ``~`` expanded). Read when a store is built, not at
+#: import, so a server that loaded it from its config file sees it.
+PLAN_DIR_ENV = 'UNIFI_PORT_PLAN_DIR'
 _PLAN_ID_RE = re.compile(r'^port-[0-9A-Za-z]+(-[0-9a-f]{4})?$')
 
 
@@ -119,12 +125,23 @@ class PortChangePlan(BaseModel):
         )
 
 
+def default_plan_dir() -> Path:
+    """The plan directory: ``UNIFI_PORT_PLAN_DIR`` when set and non-empty, else the default."""
+    raw = os.environ.get(PLAN_DIR_ENV, '').strip()
+    return Path(raw).expanduser() if raw else DEFAULT_PLAN_DIR
+
+
 class PortPlanStore:
     """Plans as one JSON file each under a directory; ids are validated before use."""
 
-    def __init__(self, directory: Path = DEFAULT_PLAN_DIR) -> None:
-        """Use ``directory`` for plan files (created on first save)."""
-        self._dir = directory
+    def __init__(self, directory: Path | None = None) -> None:
+        """Use ``directory`` for plan files (created on first save); None reads the setting."""
+        self._dir = directory if directory is not None else default_plan_dir()
+
+    @property
+    def directory(self) -> Path:
+        """Where this store keeps its plan files."""
+        return self._dir
 
     def _path(self, plan_id: str) -> Path:
         # Reject anything that is not our own id shape, so a plan id from a tool call can

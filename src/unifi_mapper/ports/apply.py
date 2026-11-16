@@ -25,6 +25,7 @@ the profile, the PUT may have landed) and the audit line records which requests 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -49,6 +50,14 @@ VERIFY_FAILED = 'VERIFY_FAILED'
 _REFUSAL_CODES = frozenset({PLAN_STALE, VERIFY_FAILED})
 
 DEFAULT_AUDIT_PATH = Path('~/.local/state/unifi_management_cli/port-writes.jsonl').expanduser()
+#: Overrides the write audit file (a path; ``~`` expanded). Read per apply, like the plan dir.
+AUDIT_PATH_ENV = 'UNIFI_PORT_WRITE_AUDIT'
+
+
+def default_audit_path() -> Path:
+    """The write audit file: ``UNIFI_PORT_WRITE_AUDIT`` when set and non-empty, else the default."""
+    raw = os.environ.get(AUDIT_PATH_ENV, '').strip()
+    return Path(raw).expanduser() if raw else DEFAULT_AUDIT_PATH
 
 
 class Decision(StrEnum):
@@ -160,7 +169,7 @@ async def apply_port_plan(
         # Nothing to change. A whole-array PUT still provisions the switch (and can bounce
         # the port the operator is on), so a no-op plan is consumed without asking or writing.
         store.mark(plan, PlanStatus.APPLIED)
-        audit = _Audit(audit_path or DEFAULT_AUDIT_PATH, plan)
+        audit = _Audit(audit_path or default_audit_path(), plan)
         audit.write('noop')
         return {
             'applied': False,
@@ -189,7 +198,7 @@ async def apply_port_plan(
             suggestion=f'To apply later from a terminal: {plan.cli_apply_command()}',
         )
 
-    audit = _Audit(audit_path or DEFAULT_AUDIT_PATH, plan)
+    audit = _Audit(audit_path or default_audit_path(), plan)
     # Known as soon as they exist so an error after a write can report them (an orphan
     # profile, the undo for a PUT whose response was lost).
     profile_id: str | None = None
