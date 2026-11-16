@@ -10,6 +10,7 @@ manifests and a fake controller.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import pytest
 import re
@@ -739,3 +740,52 @@ async def test_list_port_profiles_and_plan_are_ordinary_reads(
     assert result['profile_name'] == 'trunk-home-lan-n1-t255'
     assert controller.methods == {'GET'}
     assert store.load(result['plan_id']).status is PlanStatus.PLANNED
+
+
+# ---------------------------------------------------------------------------
+# B2 (pre-live review 2026-11-16): the client disconnects while the elicitation is pending
+# ---------------------------------------------------------------------------
+
+
+class HangingContext(FakeContext):
+    """A capable client whose answer never arrives (the server task is cancelled instead)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked = asyncio.Event()
+        self.answer = asyncio.Event()
+
+    async def elicit(self, message: str, schema: type[Any]) -> Any:
+        self.messages.append(message)
+        self.asked.set()
+        await self.answer.wait()
+        return AcceptedElicitation(data=schema(apply=True))
+
+
+async def test_a_cancelled_elicitation_gives_the_plan_back(
+    controller: FakeController, tmp_path: Path
+) -> None:
+    from tests.ports.test_apply import writer
+
+    store = PortPlanStore(tmp_path / 'plans')
+    plan = _plan()
+    store.save(plan)
+    ctx = HangingContext()
+    confirm = mcp_ports.elicitation_confirmer(ctx)  # type: ignore[arg-type]
+    task = asyncio.create_task(
+        apply_mod.apply_port_plan(
+            plan.id,
+            confirm,
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w.jsonl',
+        )
+    )
+    await asyncio.wait_for(ctx.asked.wait(), 5)
+    assert store.load(plan.id).status is PlanStatus.APPLYING
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert store.load(plan.id).status is PlanStatus.PLANNED
+    assert not store.lock_path(plan.id).exists()
+    assert controller.methods <= {'GET'}

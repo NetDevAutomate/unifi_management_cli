@@ -25,6 +25,14 @@ The current release is 0.4.0; only the latest release is supported.
   audit file (`~` expanded; blank means the default). Both are read when a store or an apply is
   built, not at import, so a value from the MCP server's config file applies; the contract suite
   points a real server at a scratch directory with them.
+- The claim release on a cancelled confirmation is now proven at every layer (pre-live review
+  2026-11-16, B2, server side): `apply_port_plan` with a confirmer that waits on an event and
+  a task cancel; the elicitation confirmer with a context whose answer never arrives; and the
+  stdio contract suite with a client that disconnects while the elicitation is pending, where
+  the `mcp` SDK cancels the in-flight handler as the transport closes. In each the plan is
+  `planned` again, the lock is gone, nothing was written or audited, and the CLI command the
+  operator falls back to still applies it. (The client-side half, a 120 s read deadline that
+  spans the human's answer, is trunk-port's.)
 
 ### Fixed
 

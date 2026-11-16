@@ -914,3 +914,54 @@ async def test_an_error_on_the_reread_after_a_landed_put_says_the_controller_was
     assert line['requests'] == [['PUT', DEVICE_PATH]]
     assert exc.value.error_code == 'CONTROLLER_UNREACHABLE'
     assert store.load(plan_id).status is PlanStatus.FAILED
+
+
+# --- B2 (pre-live review 2026-11-16): the client goes away while the human is being asked ---
+
+
+class HangingConfirmer:
+    """Waits at the prompt until released; the human never answers in these tests."""
+
+    def __init__(self) -> None:
+        self.waiting = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def __call__(self, plan: Any, summary: dict[str, Any]) -> Decision:
+        self.waiting.set()
+        await self.release.wait()
+        return Decision.ACCEPTED
+
+
+async def test_cancelling_the_apply_at_the_prompt_releases_the_claim(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path
+) -> None:
+    """An MCP client disconnect cancels the tool task (anyio); the plan must come back."""
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    confirmer = HangingConfirmer()
+    audit = tmp_path / 'w.jsonl'
+    task = asyncio.create_task(
+        apply_port_plan(
+            plan_id, confirmer, store=store, client_factory=writer(controller), audit_path=audit
+        )
+    )
+    await asyncio.wait_for(confirmer.waiting.wait(), 5)
+    assert store.load(plan_id).status is PlanStatus.APPLYING
+    assert store.lock_path(plan_id).exists()
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert store.load(plan_id).status is PlanStatus.PLANNED
+    assert not store.lock_path(plan_id).exists()
+    assert write_requests(controller) == []
+    assert not audit.exists(), 'nothing was attempted, so nothing is audited'
+    # The plan is still good: the CLI command the operator falls back to works.
+    result = await apply_port_plan(
+        plan_id,
+        Confirmer(Decision.ACCEPTED),
+        store=store,
+        client_factory=writer(controller),
+        audit_path=audit,
+    )
+    assert result['applied'] is True

@@ -624,7 +624,9 @@ match the fingerprint taken at plan time). Before the held and confirmation gate
 applying`, so two applies of one plan (two agent sessions, or an agent and the CLI) ask the
 human once and write once; the second gets `PLAN_ALREADY_USED` with the lock path in its
 suggestion. A refusal at the held or confirmation gate releases the claim (`planned` again),
-so the CLI command the refusal names still works; from the stale check on, the plan is
+so the CLI command the refusal names still works; so does a client that disconnects while the
+question is open (the SDK cancels the in-flight handler as the transport closes; the contract
+suite drives this with a real subprocess). From the stale check on, the plan is
 consumed whatever happens (`superseded`, `failed`, `applied`): every exception path out of the
 apply, a controller error, a POST answered without an id, a bug, a cancelled task, an
 interrupt, marks the plan `failed` with an audit line and removes the lock. A plan left

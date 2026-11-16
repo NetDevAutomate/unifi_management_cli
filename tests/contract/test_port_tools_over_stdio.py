@@ -409,3 +409,50 @@ async def test_credentials_never_reach_the_protocol_stream(tmp_path: Path) -> No
         tools = await h.session.list_tools()
     for blob in (result.model_dump_json(), tools.model_dump_json(), json.dumps(plan)):
         assert TOKEN not in blob
+
+
+# ---------------------------------------------------------------------------
+# B2 (pre-live review 2026-11-16): the client disconnects while the human is being asked
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Hangs:
+    """An elicitation callback that never answers; records that the question arrived."""
+
+    shown: list[str] = field(default_factory=list)
+    asked: asyncio.Event = field(default_factory=asyncio.Event)
+
+    async def __call__(
+        self, context: RequestContext[ClientSession, Any], params: types.ElicitRequestParams
+    ) -> types.ElicitResult | types.ErrorData:
+        self.shown.append(params.message)
+        self.asked.set()
+        await asyncio.Event().wait()  # never
+        raise AssertionError('unreachable')
+
+
+async def test_a_client_that_disconnects_at_the_prompt_leaves_the_plan_usable(
+    tmp_path: Path,
+) -> None:
+    """The real server, cancelled by the transport closing, releases the claim before it exits."""
+    hangs = Hangs()
+    async with server(tmp_path, writes=True, elicit=hangs) as h:
+        plan = await h.plan()
+        plan_id = plan['plan_id']
+        h.stub.clear()
+        pending = asyncio.create_task(h.call('apply_port_plan', plan_id=plan_id))
+        await asyncio.wait_for(hangs.asked.wait(), CALL_TIMEOUT)
+        claimed = json.loads((h.plan_dir / f'{plan_id}.json').read_text())
+        assert claimed['status'] == 'applying'
+        assert (h.plan_dir / f'{plan_id}.applying').is_file()
+        pending.cancel()
+        with pytest.raises((asyncio.CancelledError, Exception)):
+            await pending
+        # leaving the block closes the server's stdin: the SDK cancels the in-flight handler
+    released = json.loads((h.plan_dir / f'{plan_id}.json').read_text())
+    assert released['status'] == 'planned'
+    assert not (h.plan_dir / f'{plan_id}.applying').exists()
+    assert h.stub.writes == []
+    assert h.audit_lines() == []
+    assert len(hangs.shown) == 1
