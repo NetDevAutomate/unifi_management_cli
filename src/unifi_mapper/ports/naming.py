@@ -8,9 +8,13 @@ name. Keep the two copies identical; neither repo depends on the other.
 Port profiles created by this package are named deterministically from their VLAN
 content, so a second run finds and reuses the profile instead of creating a duplicate:
 
-    trunk-<native-name>-n<native-vid>[-t<vid>-<vid>...]
+    trunk-<native-name>-n<native-vid>[-t<vid>-<vid>...][-<speed>]
 
-Examples: ``trunk-home-lan-n1-t10-255``, ``trunk-iot-n20``.
+Examples: ``trunk-home-lan-n1-t10-255``, ``trunk-iot-n20``. The ``-<speed>`` suffix (the
+link speed in Mbps, ``-2500``) is present only when the profile pins the link speed
+(``autoneg: false`` with a ``speed``); an autoneg trunk and a 2.5 Gbps-pinned trunk with the
+same VLANs are different controller objects and keep different names, and a rerun on a
+pinned port still finds its own. ``trunk-port``'s ``naming.py`` must carry the same rule.
 """
 
 from __future__ import annotations
@@ -42,16 +46,22 @@ def canonical_vlan_name(raw: str) -> str:
     return text[:MAX_NAME_LEN].rstrip('-')
 
 
-def trunk_profile_name(native: tuple[str, int], tagged: Iterable[tuple[str, int]]) -> str:
+def trunk_profile_name(
+    native: tuple[str, int], tagged: Iterable[tuple[str, int]], *, speed: int | None = None
+) -> str:
     """The standard name for a trunk profile with ``native`` and the ``tagged`` networks.
 
     Args:
         native: ``(network name, vid)`` of the native (untagged) network.
         tagged: ``(network name, vid)`` pairs tagged on the trunk; order is irrelevant.
+        speed: The pinned link speed in Mbps when the profile fixes one (``autoneg: false``);
+            None for an autoneg profile, which keeps the suffix-free name.
     """
     name, vid = native
     parts = [f'trunk-{canonical_vlan_name(name)}-n{vid}']
     vids = sorted({v for _, v in tagged})
     if vids:
         parts.append('t' + '-'.join(str(v) for v in vids))
+    if speed is not None:
+        parts.append(str(int(speed)))
     return '-'.join(parts)

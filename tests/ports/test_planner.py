@@ -175,3 +175,125 @@ async def test_plan_is_a_noop_when_the_port_already_has_the_profile(
         )
     assert result['noop'] is True
     assert result['diff'] == []
+
+
+# --- S1 (pre-live review 2026-11-16): a created trunk keeps the port's link settings --------
+
+
+async def test_a_trunk_created_for_a_speed_pinned_port_keeps_the_pin_and_names_it(
+    controller: FakeController, site: Site, store: PortPlanStore, no_held: HeldPorts
+) -> None:
+    """Port 1 is on 'Trunk VLAN 1 Home 2.5 Gbps' (speed 2500, autoneg false)."""
+    async with serving(controller):
+        result = await plan_port_change(
+            SWITCH_MAC,
+            1,
+            native_network='Home LAN',
+            tagged_networks=['255', '10'],
+            store=store,
+            held=no_held,
+        )
+    plan = store.load(result['plan_id'])
+    assert plan.profile.creates
+    create = plan.profile.create
+    assert create is not None
+    assert create['name'] == 'trunk-home-lan-n1-t10-255-2500'
+    assert create['speed'] == 2500 and create['autoneg'] is False
+    assert create['poe_mode'] == 'auto'
+    assert result['profile_name'] == 'trunk-home-lan-n1-t10-255-2500'
+    assert any('keeps 2.5 Gbps pinned' in note for note in result['notes'])
+    assert not any('autoneg' in note for note in result['notes'])
+
+
+async def test_a_trunk_created_for_an_autoneg_port_uses_the_defaults_and_the_plain_name(
+    controller: FakeController, site: Site, store: PortPlanStore, no_held: HeldPorts
+) -> None:
+    """Port 4 is on 'Access Port VLAN 1 Home Auto' (autoneg, no speed); its PoE mode is kept."""
+    site.profiles[0]['poe_mode'] = 'off'
+    async with serving(controller):
+        result = await plan_port_change(
+            SWITCH_MAC,
+            4,
+            native_network='Home LAN',
+            tagged_networks=['255', '10'],
+            store=store,
+            held=no_held,
+        )
+    create = store.load(result['plan_id']).profile.create
+    assert create is not None
+    assert create['name'] == 'trunk-home-lan-n1-t10-255'
+    assert create['autoneg'] is True and 'speed' not in create
+    assert create['poe_mode'] == 'off'
+    assert any('autoneg' in note for note in result['notes'])
+    assert not any('pinned' in note for note in result['notes'])
+
+
+async def test_a_port_without_an_override_takes_its_link_settings_from_the_port_table(
+    controller: FakeController, site: Site, store: PortPlanStore, no_held: HeldPorts
+) -> None:
+    """Port 2 has no override; the port_table names the profile it runs (the 2.5 Gbps trunk)."""
+    site.device['port_table'][1]['portconf_id'] = TRUNK_ALL
+    async with serving(controller):
+        result = await plan_port_change(
+            SWITCH_MAC,
+            2,
+            native_network='Home LAN',
+            tagged_networks=['10'],
+            store=store,
+            held=no_held,
+        )
+    create = store.load(result['plan_id']).profile.create
+    assert create is not None
+    assert create['name'] == 'trunk-home-lan-n1-t10-2500'
+    assert create['speed'] == 2500 and create['autoneg'] is False
+
+
+async def test_a_pinned_speed_trunk_with_the_suffixed_name_is_reused(
+    controller: FakeController, site: Site, store: PortPlanStore, no_held: HeldPorts
+) -> None:
+    site.profiles.append(
+        {
+            '_id': 'prof-std-2500',
+            'name': 'trunk-home-lan-n1-t10-255-2500',
+            'forward': 'customize',
+            'native_networkconf_id': HOME,
+            'tagged_networkconf_ids': [CCTV, MGMT],
+            'tagged_vlan_mgmt': 'custom',
+            'speed': 2500,
+            'autoneg': False,
+        }
+    )
+    async with serving(controller):
+        result = await plan_port_change(
+            SWITCH_MAC,
+            1,
+            native_network='Home LAN',
+            tagged_networks=['255', '10'],
+            store=store,
+            held=no_held,
+        )
+    plan = store.load(result['plan_id'])
+    assert plan.profile.existing_id == 'prof-std-2500' and not plan.profile.creates
+    assert result['creates_profile'] is False
+    assert any('keeps 2.5 Gbps pinned' in note for note in result['notes'])
+
+
+async def test_list_port_profiles_standard_name_carries_a_pinned_speed(
+    controller: FakeController, site: Site
+) -> None:
+    site.profiles.append(
+        {
+            '_id': 'prof-pinned',
+            'name': 'Trunk Mgmt + CCTV 1 Gbps',
+            'forward': 'customize',
+            'native_networkconf_id': MGMT,
+            'tagged_networkconf_ids': [CCTV],
+            'tagged_vlan_mgmt': 'custom',
+            'speed': 1000,
+            'autoneg': False,
+        }
+    )
+    async with serving(controller):
+        profiles = await list_port_profiles()
+    by_name = {p['name']: p for p in profiles}
+    assert by_name['Trunk Mgmt + CCTV 1 Gbps']['standard_name'] == 'trunk-management-n255-t10-1000'

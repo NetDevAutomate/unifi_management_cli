@@ -49,6 +49,20 @@ def test_trunk_profile_name_without_tags_is_access_style() -> None:
     assert trunk_profile_name(native=('IoT', 20), tagged=[]) == 'trunk-iot-n20'
 
 
+def test_trunk_profile_name_carries_a_pinned_speed_as_a_suffix() -> None:
+    # A 2.5 Gbps-pinned trunk and an autoneg trunk with the same VLANs are different profiles
+    # on the controller, so they need different standard names; the no-pin form is unchanged.
+    pinned = trunk_profile_name(
+        native=('Home LAN', 1), tagged=[('CCTV', 10), ('Management', 255)], speed=2500
+    )
+    assert pinned == 'trunk-home-lan-n1-t10-255-2500'
+    assert trunk_profile_name(native=('IoT', 20), tagged=[], speed=1000) == 'trunk-iot-n20-1000'
+    assert (
+        trunk_profile_name(native=('Home LAN', 1), tagged=[('CCTV', 10)], speed=None)
+        == 'trunk-home-lan-n1-t10'
+    )
+
+
 # --- override merge -------------------------------------------------------------------
 
 OVERRIDES = [

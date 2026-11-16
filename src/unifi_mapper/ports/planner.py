@@ -21,7 +21,10 @@ from unifi_mapper.ports.plan import PortChangePlan, PortPlanStore, ProfileSpec
 from unifi_mapper.ports.profiles import (
     NEW_PROFILE_PLACEHOLDER,
     find_profile,
+    link_label,
+    link_settings,
     network_vlan,
+    pinned_speed,
     trunk_profile_payload,
 )
 
@@ -102,6 +105,39 @@ def _safe_canonical(name: str) -> str | None:
         return None
 
 
+def current_profile(
+    device: dict[str, Any], port: int, profiles: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The profile ``port`` runs today: its override's ``portconf_id``, else the port table's.
+
+    A port without an override runs the profile the controller reports in ``port_table``
+    (the device default). None when neither names a profile that exists.
+    """
+    override = next(
+        (
+            e
+            for e in cast(list[dict[str, Any]], device.get('port_overrides') or [])
+            if e.get('port_idx') == port
+        ),
+        {},
+    )
+    table = next(
+        (
+            e
+            for e in cast(list[dict[str, Any]], device.get('port_table') or [])
+            if e.get('port_idx') == port
+        ),
+        {},
+    )
+    for source in (override, table):
+        pid = source.get('portconf_id')
+        if pid:
+            found = find_profile(profiles, profile_id=str(pid))
+            if found is not None:
+                return found
+    return None
+
+
 async def plan_port_change(
     switch: str,
     port: int,
@@ -117,8 +153,11 @@ async def plan_port_change(
 
     Give either ``profile_id`` (an existing profile) or ``native_network`` plus
     ``tagged_networks`` (names, VLAN ids or network ids). With the latter, an existing
-    profile whose name is the standard ``trunk-<native>-n<vid>-t<vids>`` is reused;
-    otherwise the plan carries the payload to create one.
+    profile whose name is the standard ``trunk-<native>-n<vid>-t<vids>[-<speed>]`` is
+    reused; otherwise the plan carries the payload to create one. The created profile keeps
+    the link settings of the profile the port runs today (a pinned speed, the PoE mode;
+    :func:`~unifi_mapper.ports.profiles.link_settings`), and a pinned speed is part of the
+    name, so a 2.5 Gbps-pinned trunk and an autoneg trunk with the same VLANs coexist.
 
     Returns:
         A summary dict: ``plan_id``, ``path``, the switch and port, ``profile_name``,
@@ -168,22 +207,34 @@ async def plan_port_change(
                 f'{native.get("name")} is the native network; it cannot also be tagged',
                 INVALID_PARAMETERS,
             )
+        running = current_profile(device, port, profiles)
+        link = link_settings(running)
         profile_name = trunk_profile_name(
             (str(native.get('name', '')), network_vlan(native)),
             [(str(t.get('name', '')), network_vlan(t)) for t in tagged],
+            speed=pinned_speed(running),
+        )
+        carries = ', '.join(
+            f'{t.get("name", "")} ({network_vlan(t)})' for t in sorted(tagged, key=network_vlan)
         )
         existing = find_profile(profiles, name=profile_name)
         if existing is not None:
             spec = ProfileSpec(existing_id=str(existing['_id']))
             target_id = str(existing['_id'])
-            notes.append(f'reusing existing profile {profile_name!r}')
+            notes.append(
+                f'reusing existing profile {profile_name!r} ({link_label(link_settings(existing))})'
+            )
         else:
             payload = trunk_profile_payload(
-                profile_name, str(native['_id']), [str(t['_id']) for t in tagged]
+                profile_name, str(native['_id']), [str(t['_id']) for t in tagged], link=link
             )
             spec = ProfileSpec(create=payload)
             target_id = NEW_PROFILE_PLACEHOLDER
-            notes.append(f'profile {profile_name!r} will be created at apply time')
+            notes.append(
+                f'profile {profile_name!r} will be created at apply time: native '
+                f'{native.get("name", "")} ({network_vlan(native)}), tagged '
+                f'{carries or "none"}; {link_label(link)}'
+            )
 
     before = cast(list[dict[str, Any]], device.get('port_overrides') or [])
     after = merge_port_override(before, port, {'portconf_id': target_id})

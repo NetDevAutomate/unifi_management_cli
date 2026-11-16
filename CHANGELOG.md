@@ -28,6 +28,20 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Fixed
 
+- A trunk profile `plan_port_change` creates keeps the link settings of the profile the port
+  runs today (pre-live review 2026-11-16, S1). The port's current profile is read through its
+  override's `portconf_id`, else the port table's; when it pins a speed (`autoneg: false`)
+  the new payload carries the same `speed` and `autoneg`, and its `poe_mode` is copied too;
+  otherwise the defaults (autoneg) stand. Previously a port pinned at 2.5 Gbps came back
+  autoneg, which reconfigures the PHY, bounces the link, and loses a pin that may exist
+  because autoneg with that partner misbehaved. Because the name is deterministic by VLAN
+  content, a pinned trunk gets a distinct one: `trunk-<native>-n<vid>-t<vids>-<speed>`
+  (`trunk-home-lan-n1-t10-20-255-2500`), so an autoneg and a 2500-pinned variant coexist and a
+  rerun still reuses its own; the suffix-free form is unchanged, and `list_port_profiles`'s
+  `standard_name` carries the suffix for a pinned profile. The plan's notes (and so the
+  elicitation message and the CLI summary) say which networks the new profile carries and
+  `keeps 2.5 Gbps pinned` or `autoneg`. The first creator's PoE mode wins for a reused name.
+  `trunk-port`'s `naming.py` mirrors this algorithm and needs the same suffix rule.
 - Both controller clients build their base URL from one `Credentials.scheme` (issue 110):
   `from_env` keeps the `UNIFI_URL` scheme (`https` for a bare `UNIFI_HOST`), and the default
   port follows it (`http://x` is `http://x:80`). The sync port-diagnostics client's own rule

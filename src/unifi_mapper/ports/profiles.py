@@ -47,6 +47,47 @@ TRUNK_PROFILE_DEFAULTS: dict[str, Any] = {
 }
 
 
+def pinned_speed(profile: dict[str, Any] | None) -> int | None:
+    """The link speed (Mbps) ``profile`` fixes, or None when it autonegotiates (or is None)."""
+    if not profile or profile.get('autoneg', True):
+        return None
+    speed = profile.get('speed')
+    return int(speed) if isinstance(speed, int) and speed > 0 else None
+
+
+def link_settings(profile: dict[str, Any] | None) -> dict[str, Any]:
+    """The link keys a trunk created for a port keeps from the profile the port runs today.
+
+    ``speed`` and ``autoneg`` when the profile pins a speed (a port pinned at 2.5 Gbps because
+    autoneg with its partner misbehaved must not come back autoneg); ``poe_mode`` whenever the
+    profile sets one. Everything else comes from :data:`TRUNK_PROFILE_DEFAULTS`.
+    """
+    settings: dict[str, Any] = {}
+    speed = pinned_speed(profile)
+    if speed is not None:
+        settings['speed'] = speed
+        settings['autoneg'] = False
+    if profile and isinstance(profile.get('poe_mode'), str):
+        settings['poe_mode'] = profile['poe_mode']
+    return settings
+
+
+def speed_label(speed: int) -> str:
+    """``2500`` -> ``'2.5 Gbps'``, ``1000`` -> ``'1 Gbps'``, ``100`` -> ``'100 Mbps'``."""
+    if speed >= 1000:
+        gbps = speed / 1000
+        return f'{gbps:g} Gbps'
+    return f'{speed} Mbps'
+
+
+def link_label(settings: dict[str, Any]) -> str:
+    """What a plan says about the link: ``'keeps 2.5 Gbps pinned'`` or ``'autoneg'``."""
+    speed = settings.get('speed')
+    if settings.get('autoneg') is False and isinstance(speed, int):
+        return f'keeps {speed_label(speed)} pinned'
+    return 'autoneg'
+
+
 def network_vlan(network: dict[str, Any]) -> int:
     """A network's VLAN id; the untagged default network reads as 1."""
     if network.get('vlan_enabled') and isinstance(network.get('vlan'), int):
@@ -91,7 +132,9 @@ def summarise_profile(
         ]
         try:
             standard = trunk_profile_name(
-                (native_summary['name'], native_summary['vlan']), tagged_pairs
+                (native_summary['name'], native_summary['vlan']),
+                tagged_pairs,
+                speed=pinned_speed(profile),
             )
         except ValueError:
             standard = None
@@ -136,15 +179,21 @@ async def list_port_profiles() -> list[dict[str, Any]]:
 
 
 def trunk_profile_payload(
-    name: str, native_network_id: str, tagged_network_ids: list[str]
+    name: str,
+    native_network_id: str,
+    tagged_network_ids: list[str],
+    *,
+    link: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A ``POST rest/portconf`` body for a trunk with an explicit tagged set.
 
     ``forward: customize`` with ``tagged_vlan_mgmt: custom`` is the controller's "allow
     these tagged VLANs" mode; ``all``/``auto`` would carry every VLAN, which this package
-    never creates.
+    never creates. ``link`` (from :func:`link_settings`) overrides the defaults' ``speed``,
+    ``autoneg`` and ``poe_mode`` so the port keeps the link it has today.
     """
     payload = dict(TRUNK_PROFILE_DEFAULTS)
+    payload.update(link or {})
     payload.update(
         {
             'name': name,

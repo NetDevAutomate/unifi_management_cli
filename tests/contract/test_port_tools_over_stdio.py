@@ -201,7 +201,10 @@ async def test_plan_port_change_by_vlan_ids_survives_the_vpn_networks(tmp_path: 
     async with server(tmp_path, writes=False, elicit=None) as h:
         plan = await h.plan()
     assert plan['creates_profile'] is True
-    assert plan['profile_name'] == 'trunk-home-lan-n1-t10-20-255'
+    # Port 1 runs 'Trunk VLAN 1 Home 2.5 Gbps' (speed 2500, autoneg false): the created trunk
+    # keeps the pin and the name says so (pre-live review 2026-11-16, S1).
+    assert plan['profile_name'] == 'trunk-home-lan-n1-t10-20-255-2500'
+    assert any('keeps 2.5 Gbps pinned' in note for note in plan['notes'])
     assert plan['noop'] is False
     [change] = plan['diff']
     assert change['port_idx'] == 1
@@ -264,8 +267,10 @@ async def test_accepting_writes_one_post_and_one_put_and_returns_the_rollback(
     assert applied['requests'] == [['POST', PORTCONF], ['PUT', DEVICE]]
     assert h.stub.writes == [('POST', PORTCONF), ('PUT', DEVICE)]
     post, put = (r for r in h.stub.requests if r.method != 'GET')
-    assert post.body['name'] == 'trunk-home-lan-n1-t10-20-255'
+    assert post.body['name'] == 'trunk-home-lan-n1-t10-20-255-2500'
     assert post.body['forward'] == 'customize'
+    assert post.body['speed'] == 2500 and post.body['autoneg'] is False
+    assert post.body['poe_mode'] == 'auto'
     assert put.body['_id'] == SWITCH_ID and put.body['cfgversion']
     port1 = next(e for e in put.body['port_overrides'] if e['port_idx'] == 1)
     assert port1['portconf_id'] == applied['profile_id'] != '__new_profile__'
@@ -274,6 +279,7 @@ async def test_accepting_writes_one_post_and_one_put_and_returns_the_rollback(
     [message] = answerer.shown
     assert f'Apply port plan {plan["plan_id"]}' in message
     assert 'a new profile is created first' in message
+    assert 'keeps 2.5 Gbps pinned' in message
     assert 'Rollback afterwards' in message
     # The rollback plan is in the shared store, usable from the CLI.
     assert (h.plan_dir / f'{applied["rollback_plan_id"]}.json').is_file()

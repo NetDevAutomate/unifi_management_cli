@@ -383,6 +383,7 @@ unifi-mapper ports profiles
 unifi-mapper ports plan "Office Flex XG" 4 --profile 5f1e2d3c4b5a697887766554
 
 # ...or describe a trunk: an existing profile with the standard name is reused, else one is created
+# (trunk-home-lan-n1-t10-255; a port pinned at 2.5 Gbps keeps the pin and gets ...-t10-255-2500)
 unifi-mapper ports plan "Office Flex XG" 4 --native "Home LAN" --tagged 10,255
 
 # Review the plan (its whole port_overrides diff), then apply it; asks before writing

@@ -28,12 +28,15 @@ tools:
     description: >-
       Plan moving one switch port to a port profile: an existing profile by id, or a trunk
       described by its native network and tagged networks (an existing profile with the
-      standard name is reused, otherwise the plan carries the payload to create one). Reads
-      the controller, writes a plan file under ~/.local/state/unifi_management_cli/port-plans
-      and changes nothing. Returns the plan id, the whole-array diff (only the target port
-      changes), whether the port is held (UNIFI_HELD_PORTS) and the CLI command that applies
-      it. Apply with apply_port_plan (when the server allows port writes) or
-      `unifi-mapper ports apply --plan ID`.
+      standard name trunk-<native>-n<vid>-t<vids>[-<speed>] is reused, otherwise the plan
+      carries the payload to create one). A created trunk keeps the link settings of the
+      profile the port runs today: a pinned speed (autoneg false) is copied and becomes the
+      name's -<speed> suffix, as is the PoE mode; the notes say "keeps 2.5 Gbps pinned" or
+      "autoneg". Reads the controller, writes a plan file under
+      ~/.local/state/unifi_management_cli/port-plans and changes nothing. Returns the plan id,
+      the whole-array diff (only the target port changes), whether the port is held
+      (UNIFI_HELD_PORTS) and the CLI command that applies it. Apply with apply_port_plan (when
+      the server allows port writes) or `unifi-mapper ports apply --plan ID`.
     priority: P1
     tags: [ports, profile, plan, vlan, trunk, change, review, held]
     parameters:
