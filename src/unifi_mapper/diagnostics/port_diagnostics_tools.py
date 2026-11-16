@@ -452,11 +452,10 @@ class _SharedSyncSession:
     ) -> _Record:
         from unifi_mapper.api_client import UnifiApiClient
 
-        scheme = 'https' if creds.port != 80 else 'http'
         # Any: the guard replaces ``session`` (typed requests.Session), as the read-only guard
         # installer does.
         api: Any = UnifiApiClient(
-            base_url=f'{scheme}://{creds.host}:{creds.port}',
+            base_url=f'{creds.scheme}://{creds.host}:{creds.port}',
             site=creds.site,
             verify_ssl=creds.verify_ssl,
             username=creds.username,

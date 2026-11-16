@@ -1,7 +1,7 @@
 ---
 title: "The two controller clients disagree on the URL scheme, so a controller served over plain HTTP reaches one and not the other"
 date: 2026-11-16
-status: open
+status: resolved
 severity: low
 components: [core/utils/client, diagnostics/port_diagnostics_tools, core/utils/auth]
 found_by: building the issue 109 contract stub (the stub had to be HTTPS because of this)
@@ -40,3 +40,27 @@ follows the scheme. The contract stub can then offer an HTTP mode, which drops t
 
 Does this break anything today? No: every documented configuration is `https://` or a bare
 host, and both forms keep producing HTTPS.
+
+## Resolution (2026-11-16)
+
+Fixed as recommended in commit `1468962`:
+
+- `Credentials` has `scheme: Literal['http', 'https'] = 'https'`. `from_env` sets it from the
+  `UNIFI_URL` prefix; a bare `UNIFI_HOST`, or a URL without a scheme, is `https`.
+- `UniFiClient.connect` and `_SharedSyncSession._build` both build
+  `f'{scheme}://{host}:{port}'`. The sync client's port-80 rule is gone: `UNIFI_HOST=x` with
+  `UNIFI_PORT=80` is now `https://x:80` for both clients (before, the sync client alone made it
+  `http://x:80`). A plain-HTTP controller is configured with `UNIFI_URL=http://...`; no test
+  depended on the old rule.
+- `apply_credentials_to_env` (Keychain/1Password results exported for the sync tools) now also
+  writes `UNIFI_URL={scheme}://{host}:{port}` beside `UNIFI_HOST`/`UNIFI_PORT`, so an `http`
+  credential survives the round trip through the environment. `UNIFI_HOST`/`UNIFI_PORT` stay
+  for the readers of those keys.
+
+One decision beyond the issue text: the default port follows the scheme, so `UNIFI_URL=http://x`
+is `http://x:80`, not `http://x:443` as the old `parsed.port or 443` made it. This matches the
+`network_api` family's origin derivation from the same URL (`Origin('http', host, 80)`); an
+explicit port is unchanged. Tests: `tests/mcp/test_url_scheme.py` (a `from_env` row per URL
+form, the env round trip for both schemes, and one base-URL assertion per client for `http` and
+`https`, none reaching a socket). The contract stub's HTTP mode is left for issue 109's suite to
+adopt when it next changes; the stub's HTTPS still works.

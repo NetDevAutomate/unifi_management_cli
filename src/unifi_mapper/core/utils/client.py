@@ -99,7 +99,8 @@ class UniFiClient:
             self._credentials = await get_credentials()
 
         # Create HTTP client
-        base_url = f'https://{self._credentials.host}:{self._credentials.port}'
+        creds = self._credentials
+        base_url = f'{creds.scheme}://{creds.host}:{creds.port}'
         self._client = httpx.AsyncClient(
             base_url=base_url,
             verify=self._credentials.verify_ssl,

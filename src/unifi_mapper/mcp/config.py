@@ -806,6 +806,8 @@ def apply_credentials_to_env(
     """
     env = os.environ if env is None else env
     resolved = {
+        # UNIFI_URL carries the scheme; UNIFI_HOST/UNIFI_PORT stay for readers of those keys.
+        'UNIFI_URL': f'{creds.scheme}://{creds.host}:{creds.port}',
         'UNIFI_HOST': creds.host,
         'UNIFI_PORT': str(creds.port),
         'UNIFI_SITE': creds.site,

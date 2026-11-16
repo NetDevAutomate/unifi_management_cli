@@ -28,6 +28,12 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Fixed
 
+- Both controller clients build their base URL from one `Credentials.scheme` (issue 110):
+  `from_env` keeps the `UNIFI_URL` scheme (`https` for a bare `UNIFI_HOST`), and the default
+  port follows it (`http://x` is `http://x:80`). The sync port-diagnostics client's own rule
+  (http when the port is 80) is gone, so `UNIFI_URL=http://...` reaches a plain-HTTP controller
+  from every tool, and a bare host on port 80 is HTTPS for all of them. Keychain and 1Password
+  credentials exported to the environment now include `UNIFI_URL`, so the scheme survives.
 - `apply_port_plan` treats a lost PUT response as "may have landed", not as a failure: when
   the request left and no answer came back (`CONTROLLER_UNREACHABLE` from the client, or any
   exception that is not a `ToolError`) the device is re-read once; if its overrides match the
