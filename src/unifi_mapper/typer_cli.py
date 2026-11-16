@@ -5123,28 +5123,52 @@ def radio_auto_channel(
     report_file: Optional[str] = typer.Option(
         None, '--report', '-r', help='Write markdown report to file'
     ),
+    explain: bool = typer.Option(
+        True,
+        '--explain/--no-explain',
+        help='Show why each channel was chosen (candidate scores) and the scoring basis',
+    ),
+    unlock_iot: bool = typer.Option(
+        False,
+        '--unlock-iot',
+        help=(
+            'With --apply: clear the IoT Optimization "Lock 2.4 GHz to Channel 6" '
+            '(iot_channel_lock) on the SSID(s) holding it before writing channels'
+        ),
+    ),
 ):
     """📶 Auto-optimise channel assignments based on utilization data."""
     import asyncio
     from pathlib import Path
+    from rich.panel import Panel
     from rich.table import Table
     from unifi_mapper.analysis.channel_optimiser import (
+        IOT_CHANNEL_LOCK_FIELD,
         analyze_channels,
+        apply_auto_channel,
+        describe_iot_channel_lock,
         format_report_markdown,
         generate_report,
+        normalise_band,
         optimize_5ghz,
         optimize_24ghz,
+        read_iot_channel_locks,
     )
     from unifi_mapper.analysis.radio_config import (
         RADIO_PRE_AUTOCHANNEL_FILENAME,
-        apply_radio_config,
         default_radio_snapshot_path,
         restore_command,
         snapshot_radio_config,
     )
+    from unifi_mapper.core.utils.errors import ToolError
 
     if not state.debug:
         setup_logging(debug=False)
+
+    try:
+        band = normalise_band(band)
+    except ValueError as e:
+        _fail(str(e))
 
     console.print('📶 [bold]Auto-Channel Optimiser[/bold]\n')
 
@@ -5162,54 +5186,100 @@ def radio_auto_channel(
     console.print(
         f'📡 Neighbour data: {len(nb.get("5ghz", {}))} 5GHz channels, {len(nb.get("24ghz", {}))} 2.4GHz channels scored'
     )
-    report = generate_report(channel_state, rec_5, rec_24)
 
-    # Display table
-    if rec_5:
-        table5 = Table(title='5GHz Channel Plan')
-        table5.add_column('AP', style='cyan')
-        table5.add_column('Current')
-        table5.add_column('Recommended')
-        table5.add_column('Util', justify='right')
-        table5.add_column('Action')
-        for r in rec_5:
+    changes_5 = [r for r in rec_5 if r['change_needed']]
+    changes_24 = [r for r in rec_24 if r['change_needed']]
+
+    # Pre-flight: a WLAN's IoT channel lock makes the controller refuse every 2.4 GHz
+    # channel write (api.err.RadioChannelLockedByIot). Read it now so a dry run can warn
+    # and an apply can stop before the snapshot and seven failed PUTs.
+    iot_locks: list[dict] = _run_analysis(read_iot_channel_locks) if changes_24 else []
+    report = generate_report(channel_state, rec_5, rec_24, iot_channel_locks=iot_locks)
+
+    def _plan_table(title: str, recs: list[dict]) -> Table:
+        table = Table(title=title)
+        table.add_column('AP', style='cyan', no_wrap=True)
+        table.add_column('Current')
+        table.add_column('Recommended')
+        table.add_column('Util', justify='right')
+        table.add_column('Action')
+        if explain:
+            table.add_column('Why', overflow='fold')
+        for r in recs:
             action = '[yellow]CHANGE[/yellow]' if r['change_needed'] else '[green]keep[/green]'
-            table5.add_row(
+            row = [
                 r['name'],
                 f'Ch {r["current_channel"]}',
                 f'Ch {r["recommended_channel"]}',
                 f'{r["current_utilization"]}%',
                 action,
-            )
-        console.print(table5)
+            ]
+            if explain:
+                row.append(escape(str((r.get('rationale') or {}).get('summary', ''))))
+            table.add_row(*row)
+        return table
+
+    if rec_5:
+        console.print(_plan_table('5GHz Channel Plan', rec_5))
         console.print()
 
     if rec_24:
-        table24 = Table(title='2.4GHz Channel Plan')
-        table24.add_column('AP', style='cyan')
-        table24.add_column('Current')
-        table24.add_column('Recommended')
-        table24.add_column('Util', justify='right')
-        table24.add_column('Action')
-        for r in rec_24:
-            action = '[yellow]CHANGE[/yellow]' if r['change_needed'] else '[green]keep[/green]'
-            table24.add_row(
-                r['name'],
-                f'Ch {r["current_channel"]}',
-                f'Ch {r["recommended_channel"]}',
-                f'{r["current_utilization"]}%',
-                action,
+        console.print(_plan_table('2.4GHz Channel Plan', rec_24))
+
+    if explain and rec_24 and report.get('scoring_basis_24ghz'):
+        basis_table = Table(title='2.4GHz scoring basis (what each candidate score is built from)')
+        basis_table.add_column('Channel', justify='right')
+        basis_table.add_column('APs on it now', justify='right')
+        basis_table.add_column('Measured util')
+        basis_table.add_column('Neighbour score', justify='right')
+        basis_table.add_column('Penalty used', justify='right')
+        for ch in sorted(report['scoring_basis_24ghz']):
+            b = report['scoring_basis_24ghz'][ch]
+            measured = (
+                f'{b["measured_util"]}%'
+                if b['measured']
+                else '[yellow]unmeasured[/yellow] (no AP there)'
             )
-        console.print(table24)
+            basis_table.add_row(
+                str(ch),
+                str(b['occupants_now']),
+                measured,
+                str(b['neighbour_score']),
+                str(b['neighbour_penalty']),
+            )
+        console.print()
+        console.print(basis_table)
+        rules = '\n'.join(f'• {escape(rule)}' for rule in report.get('scoring_rules_24ghz', []))
+        console.print(Panel(rules, title='How the 2.4GHz plan is scored', expand=False))
 
     # Summary
-    changes_5 = [r for r in rec_5 if r['change_needed']]
-    changes_24 = [r for r in rec_24 if r['change_needed']]
     total = len(changes_5) + len(changes_24)
     console.print(
         f'\n{"⚡" if total else "✅"} {total} changes needed '
         f'(5GHz: {len(changes_5)}, 2.4GHz: {len(changes_24)})'
     )
+
+    locked_names = ', '.join(repr(w['name']) for w in iot_locks)
+    if iot_locks and changes_24:
+        if unlock_iot:
+            title = '[yellow]2.4GHz changes need the IoT channel lock cleared first[/yellow]'
+            body = (
+                f'{escape(describe_iot_channel_lock(iot_locks))}\n\n'
+                f'--unlock-iot: {"will" if not dry_run else "would"} set '
+                f'{escape(IOT_CHANNEL_LOCK_FIELD)}=False on {escape(locked_names)} before '
+                'writing the channels (one minimal patch per SSID, guarded against the '
+                'controller changing any other WLAN field).'
+            )
+            style = 'yellow'
+        else:
+            title = '[red]2.4GHz changes cannot be applied yet[/red]'
+            body = (
+                f'{escape(describe_iot_channel_lock(iot_locks))}\n\n'
+                'Or pass [cyan]--unlock-iot[/cyan] with [cyan]--apply[/cyan] to clear the lock '
+                'from here.'
+            )
+            style = 'red'
+        console.print(Panel(body, title=title, border_style=style, expand=False))
 
     # Write markdown report
     if report_file:
@@ -5222,6 +5292,14 @@ def radio_auto_channel(
         if total and dry_run:
             console.print('\n[yellow]DRY RUN[/yellow] — run with [cyan]--apply[/cyan] to execute')
         return
+
+    if iot_locks and changes_24 and not unlock_iot:
+        _fail(
+            f'Refusing to apply: {len(changes_24)} 2.4GHz channel changes would be rejected '
+            f'by the controller while {", ".join(repr(w["name"]) for w in iot_locks)} locks '
+            'the 2.4GHz channel (IoT Optimization). Untick the lock (or re-run with '
+            '--unlock-iot) and try again, or apply only 5GHz with --band 5ghz.'
+        )
 
     # Snapshot before applying (a read, behind the guard); the apply must write.
     console.print('\n📸 Saving snapshot...')
@@ -5239,14 +5317,34 @@ def radio_auto_channel(
             {'device_id': r['device_id'], 'radio': 'ng', 'channel': r['recommended_channel']}
         )
 
-    # Apply
+    # Apply: the optional unlock and the radio writes share one write site (issue 064), and
+    # the unlock runs first so a lock that will not clear stops the run before any radio.
+    to_unlock = iot_locks if (unlock_iot and changes_24) else None
+    if to_unlock:
+        console.print(f'🔓 Clearing {IOT_CHANNEL_LOCK_FIELD} on {locked_names}...')
     console.print('⚡ Applying channel changes...')
-    results = asyncio.run(apply_radio_config(changes, dry_run=False))
-    for r in results:
+    try:
+        outcome = asyncio.run(apply_auto_channel(changes, unlock=to_unlock))
+    except ToolError as e:
+        _fail(f'IoT channel lock not cleared, no radio written: {e.message}')
+    for u in outcome['unlocked']:
+        before, after = u['diff'].get(IOT_CHANNEL_LOCK_FIELD, ('?', False))
+        verified = u.get('verification', {}).get('ok', False)
+        icon = '✅' if u.get('applied') and verified else '❌'
+        console.print(
+            f'  {icon} WLAN {escape(str(u["ssid"]))}: {IOT_CHANNEL_LOCK_FIELD} '
+            f'{before} -> {after}' + (', other WLAN fields verified unchanged' if verified else '')
+        )
+    for r in outcome['results']:
         icon = '✅' if r['status'] == 'APPLIED' else '❌'
         console.print(f'  {icon} {r["name"]} ({r["radio"]}): {r["status"]}')
 
     console.print(f'\n💡 To revert: [cyan]{restore_command(pre_snapshot)} --apply[/cyan]')
+    if outcome['unlocked']:
+        console.print(
+            f'   The {IOT_CHANNEL_LOCK_FIELD} change is not in the snapshot: re-tick '
+            '"Lock 2.4 GHz to Channel 6" on the SSID to put it back.'
+        )
 
 
 @radio_app.command('report')

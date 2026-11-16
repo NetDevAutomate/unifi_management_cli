@@ -5,8 +5,37 @@ The current release is 0.4.0; only the latest release is supported.
 
 ## [Unreleased]
 
+### Added
+
+- `radio auto-channel` and the MCP tool `optimize_radio_channels` explain every
+  recommendation: a **Why** column (CLI, `--no-explain` hides it; `rationale.summary` plus
+  the candidate scores over MCP and in the markdown report) gives the winning channel's
+  score and its parts (measured utilization or *unmeasured* when no AP sits on the channel,
+  neighbour penalty, radios already placed), the candidates it beat, and which tie rule
+  decided. A 2.4 GHz scoring-basis table and the scoring rules follow the plan.
+- `radio auto-channel` reads `rest/wlanconf` before a 2.4 GHz apply. A WLAN whose IoT
+  Optimization locks the channel (`iot_channel_lock`, the *Lock 2.4 GHz to Channel 6 (All
+  APs)* option) makes a dry run warn and `--apply` refuse before the snapshot, naming the
+  SSID; previously every PUT failed with the raw `api.err.RadioChannelLockedByIot`. The MCP
+  report carries the same list as `iot_channel_locks`, and a write that still hits the lock
+  now says what it is.
+- `radio auto-channel --apply --unlock-iot` clears that lock itself: one minimal
+  `iot_channel_lock: false` patch per locking SSID through the guarded WLAN writer (re-read
+  and verified, no other WLAN field may move), then the channel writes in the same run; a
+  lock that will not clear stops the run before any radio is written. A dry run with the
+  flag only reports what it would clear. The WLAN change is outside the radio snapshot.
+
 ### Fixed
 
+- `radio auto-channel`: the 2.4 GHz plan could differ between two runs seconds apart. With
+  every AP on one channel the "busiest first" order was decided by a 1-2 % utilization
+  wobble and the greedy pass handed out channels in that order. APs within 8 utilization
+  points are now a tie ordered by name, the balance term is a busiest-first rank weight
+  instead of a sum of noisy readings, and candidate scores within 4 points are a tie that
+  keeps the current channel. The same perturbed readings now give one plan.
+- `radio auto-channel --band` and the MCP tool `optimize_radio_channels` compared the band
+  case-sensitively, so `2.4GHz` silently produced "0 changes"; any casing is accepted and
+  an unknown band is an error.
 - MCP `get_device_events` and `get_recent_events`: on a controller that has retired
   `stat/event` (404) and `list/alarm` (400 `api.err.InvalidObject`), such as Network 11, both
   sources report `unavailable` and no longer fill `errors` on every call. Other failures of

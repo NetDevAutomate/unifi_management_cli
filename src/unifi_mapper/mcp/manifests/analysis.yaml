@@ -814,7 +814,16 @@ tools:
     handler: optimize_radio_channels_mcp
     title: Optimize Radio Channels
     cli: radio auto-channel
-    description: Auto-optimise Wi-Fi channel assignments based on utilization data. Returns recommendations for both 5GHz and 2.4GHz bands with before/after comparison.
+    description: >-
+      Auto-optimise Wi-Fi channel assignments based on utilization data. Returns
+      recommendations for both 5GHz and 2.4GHz bands, each with a `rationale` (summary, the
+      candidate channels' scores and which tie rule decided), the 2.4GHz scoring basis per
+      channel (measured utilization or unmeasured, neighbour score and penalty) and the
+      scoring rules. `iot_channel_locks` names any SSID whose IoT Optimization locks the
+      2.4GHz channel (`iot_channel_lock`); while one exists the controller refuses 2.4GHz
+      channel writes (api.err.RadioChannelLockedByIot), so the plan is advisory until it is
+      unticked. `band` accepts 5ghz, 2.4ghz or both in any casing. Read-only; apply with the
+      CLI (`radio auto-channel --apply`).
     priority: P2
     tags: [wifi, radio, channel, optimization, auto-channel]
 

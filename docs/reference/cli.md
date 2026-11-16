@@ -262,12 +262,42 @@ unifi-mapper radio restore --apply
 # Auto-channel optimiser — utilization-weighted channel assignment
 unifi-mapper radio auto-channel --band both --apply
 unifi-mapper radio auto-channel --band 5ghz --report radio-report.md
+unifi-mapper radio auto-channel --band 2.4ghz --no-explain   # plan table only, no Why column
+unifi-mapper radio auto-channel --band 2.4ghz --apply --unlock-iot   # clear the IoT channel lock first
 
 # Generate radio optimisation report
 unifi-mapper radio report -o radio-report.md
 ```
 
-The auto-channel optimiser scores 5 GHz channels by measured utilization + DFS penalty + neighbour-AP congestion (RSSI-weighted, CCA-aligned), and distributes 2.4 GHz across channels 1/6/13 accounting for both own-AP utilization and adjacent-channel neighbour interference.
+The auto-channel optimiser scores 5 GHz channels by measured utilization + DFS penalty + neighbour-AP congestion (RSSI-weighted, CCA-aligned), and distributes 2.4 GHz across channels 1/6/11 (1/6/13 when an AP already sits on 13) accounting for both own-AP utilization and adjacent-channel neighbour interference. `--band` accepts any casing.
+
+Every recommendation carries a **Why** column (on by default; `--no-explain` hides it): the
+winning channel's score and what it is built from, the candidates it beat, and which rule
+decided a tie. Below the 2.4 GHz plan a scoring-basis table shows, per channel, the APs on
+it now, the measured utilization (or *unmeasured* when no AP is there), and the neighbour
+score and the capped penalty actually used, followed by the scoring rules. The 2.4 GHz plan
+is reproducible: APs within 8 utilization points are a tie ordered by name, each AP goes to
+one of the emptiest channels, and scores within 4 points are a tie that keeps the current
+channel, else the channel carrying the lighter busiest-first load, else the lower channel
+number. A channel with no AP on it is scored from the neighbour scan alone, so the first
+plan after a single-channel lock is an estimate — re-run once the APs have spread out.
+
+**IoT channel lock.** A WLAN with IoT Optimization → *Lock 2.4 GHz to Channel 6 (All APs)*
+(`iot_channel_lock` in `rest/wlanconf`) pins every AP's 2.4 GHz radio to channel 6 and the
+controller refuses per-radio channel writes with `api.err.RadioChannelLockedByIot`. When the
+plan contains 2.4 GHz changes the command reads the WLANs first: a dry run shows a red
+panel naming the SSID, and `--apply` refuses before the snapshot (exit 1) until the lock is
+unticked (WiFi → the SSID → IoT Optimization). *Force WiFi 4 Mode* and *DTIM Interval Lock*
+do not block the plan. The MCP tool `optimize_radio_channels` returns the same rationale and
+an `iot_channel_locks` list.
+
+`--unlock-iot` clears the lock from the command line: with `--apply` it sends one minimal
+patch per locking SSID (`iot_channel_lock: false`, through the guarded WLAN writer that
+re-reads the WLAN and refuses if any security field drifted), then writes the channels in
+the same run. A lock that will not clear stops the run before any radio is touched. In a
+dry run the flag only reports what it would clear. The WLAN change is not part of the radio
+snapshot: `radio restore` puts the channels back, re-ticking the option on the SSID puts the
+lock back.
 
 5 GHz assignment works over whole 80 MHz blocks (36-48, 52-64, 100-112, 116-128, 132-144, 149-161) rather than primary channels, since two APs sharing a block occupy identical spectrum. Band is derived from the controller's radio id, so tri-band APs (U7 series) report 5 GHz and 6 GHz separately.
 
