@@ -273,9 +273,11 @@ class PortPlanStore:
         ``.applying`` lock, so a finished plan leaves nothing behind.
         """
         updated = plan.model_copy(update={'status': status})
-        self.save(updated)
-        if status not in (PlanStatus.PLANNED, PlanStatus.APPLYING):
-            self._unlock(plan.id)
+        try:
+            self.save(updated)
+        finally:
+            if status not in (PlanStatus.PLANNED, PlanStatus.APPLYING):
+                self._unlock(plan.id)
         return updated
 
     def lock_path(self, plan_id: str) -> Path:

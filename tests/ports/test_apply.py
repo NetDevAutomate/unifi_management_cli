@@ -6,6 +6,7 @@ import asyncio
 import httpx
 import json
 import pytest
+from collections.abc import Callable
 from pathlib import Path
 from tests.fake_controller import API, CREDENTIALS, FakeController, legacy, serving
 from tests.ports.conftest import ACCESS_HOME, SWITCH_ID, SWITCH_MAC, TRUNK_ALL, Site
@@ -695,3 +696,221 @@ async def test_a_lost_put_response_whose_write_did_not_land_is_still_failed(
     line = json.loads(audit.read_text().splitlines()[-1])
     assert line['outcome'] == 'error' and line['rollback_plan_id']
     assert line.get('put_response_lost') is None
+
+
+# --- S7 (pre-live review 2026-11-16): no failure leaves a plan locked in `applying` ----------
+
+
+class Interrupt(BaseException):
+    """A BaseException that is not KeyboardInterrupt (which pytest would act on itself)."""
+
+
+class RaisingConfirmer:
+    async def __call__(self, plan: Any, summary: dict[str, Any]) -> Decision:
+        raise RuntimeError('the prompt blew up')
+
+
+def _moved_on(site: Site) -> None:
+    site.device['port_overrides'] = merge_port_override(
+        site.device['port_overrides'], 5, {'portconf_id': ACCESS_HOME}
+    )
+
+
+def _factory_raises(controller: FakeController) -> Any:
+    def factory() -> UniFiClient:
+        raise ToolError('no credentials', 'CREDENTIALS_MISSING')
+
+    return factory
+
+
+Knob = tuple[str, Callable[[Site], None], str, Any, set[PlanStatus]]
+
+# name, how the Site fails, how the plan is made, the exception apply raises, the statuses
+# the plan may end in. `None` for the exception means "any BaseException".
+FAILURE_KNOBS: list[Knob] = [
+    (
+        'post-500',
+        lambda s: setattr(
+            s,
+            'post_response',
+            httpx.Response(500, json={'meta': {'rc': 'error', 'msg': 'api.err'}}),
+        ),
+        'create',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'post-no-id',
+        lambda s: setattr(s, 'post_response', httpx.Response(200, json=legacy([{'name': 'x'}]))),
+        'create',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'post-empty',
+        lambda s: setattr(s, 'post_response', httpx.Response(200, json=legacy([]))),
+        'create',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'post-timeout',
+        lambda s: setattr(s, 'post_raises', httpx.ReadTimeout('gone')),
+        'create',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'put-400',
+        lambda s: setattr(
+            s,
+            'put_response',
+            httpx.Response(400, json={'meta': {'rc': 'error', 'msg': 'api.err.Invalid'}}),
+        ),
+        'existing',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'put-no-change',
+        lambda s: setattr(s, 'put_response', httpx.Response(200, json=legacy([s.device]))),
+        'existing',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'put-timeout-not-landed',
+        lambda s: setattr(s, 'put_raises', httpx.ReadTimeout('gone')),
+        'existing',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'put-interrupted',
+        lambda s: setattr(s, 'put_raises', Interrupt()),
+        'existing',
+        Interrupt,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'reread-unreachable-after-put',
+        lambda s: setattr(s, 'stat_device_after_put', httpx.ReadTimeout('gone')),
+        'existing',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    (
+        'reread-500-after-put',
+        lambda s: setattr(
+            s, 'stat_device_after_put', httpx.Response(500, json={'meta': {'rc': 'error'}})
+        ),
+        'existing',
+        ToolError,
+        {PlanStatus.FAILED},
+    ),
+    ('stale', _moved_on, 'existing', ToolError, {PlanStatus.SUPERSEDED}),
+    ('confirmer-raises', lambda s: None, 'confirmer-raises', RuntimeError, {PlanStatus.PLANNED}),
+    ('client-factory-raises', lambda s: None, 'factory-raises', ToolError, {PlanStatus.FAILED}),
+]
+
+
+@pytest.mark.parametrize('knob', FAILURE_KNOBS, ids=[k[0] for k in FAILURE_KNOBS])
+async def test_every_failure_leaves_the_plan_settled_and_unlocked(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path, knob: Knob
+) -> None:
+    """A plan ends `applied`, `failed`, `superseded` or back at `planned`; never `applying`."""
+    name, break_site, mode, raises, final = knob
+    if mode == 'create':
+        plan_id = await make_plan(
+            controller, store, native_network='Home LAN', tagged_networks=['255']
+        )
+    else:
+        plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    break_site(site)
+    controller.routes.update(site.routes())
+    confirmer: Any = (
+        RaisingConfirmer() if mode == 'confirmer-raises' else Confirmer(Decision.ACCEPTED)
+    )
+    factory = _factory_raises(controller) if mode == 'factory-raises' else writer(controller)
+    audit = tmp_path / 'w.jsonl'
+    with pytest.raises(raises):
+        await apply_port_plan(
+            plan_id, confirmer, store=store, client_factory=factory, audit_path=audit
+        )
+    plan = store.load(plan_id)
+    assert plan.status in final, name
+    assert plan.status is not PlanStatus.APPLYING
+    assert not store.lock_path(plan_id).exists(), f'{name}: lock left behind'
+    locks = list(store.directory.glob('*.applying'))
+    assert locks == [], f'{name}: {locks}'
+    if plan.status is PlanStatus.PLANNED:
+        assert not audit.exists(), 'a released plan was never an attempt'
+        # the CLI command the refusal names still works
+        assert (
+            await apply_port_plan(
+                plan_id,
+                Confirmer(Decision.ACCEPTED),
+                store=store,
+                client_factory=writer(controller),
+                audit_path=audit,
+            )
+        )['applied'] is True
+    else:
+        line = json.loads(audit.read_text().splitlines()[-1])
+        assert line['plan_id'] == plan_id and line['outcome'] in (
+            'error',
+            'stale',
+            'verify_failed',
+        )
+
+
+async def test_a_profile_post_without_an_id_is_failed_audited_and_names_the_orphan(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    from unifi_mapper.ports.apply import PROFILE_CREATE_UNVERIFIED
+
+    plan_id = await make_plan(
+        controller, store, native_network='Home LAN', tagged_networks=['255']
+    )
+    site.post_response = httpx.Response(200, json=legacy([{'name': 'trunk-home-lan-n1-t255'}]))
+    audit = tmp_path / 'w.jsonl'
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=audit,
+        )
+    assert exc.value.error_code == PROFILE_CREATE_UNVERIFIED
+    assert exc.value.error_code != VERIFY_FAILED
+    assert 'trunk-home-lan-n1-t255' in exc.value.message
+    assert store.load(plan_id).status is PlanStatus.FAILED
+    assert not store.lock_path(plan_id).exists()
+    line = json.loads(audit.read_text().splitlines()[-1])
+    assert line['outcome'] == 'error' and line['error'] == PROFILE_CREATE_UNVERIFIED
+    assert line['requests'] == [['POST', f'{API}/rest/portconf']]
+    assert len(site.puts) == 0, 'the port was never assigned a profile the apply cannot name'
+
+
+async def test_an_error_on_the_reread_after_a_landed_put_says_the_controller_was_written(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    site.stat_device_after_put = httpx.ReadTimeout('gone')
+    controller.routes.update(site.routes())
+    audit = tmp_path / 'w.jsonl'
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=audit,
+        )
+    assert site.device['port_overrides'][1]['portconf_id'] == TRUNK_ALL  # it landed
+    line = json.loads(audit.read_text().splitlines()[-1])
+    assert line['outcome'] == 'error' and line['rollback_plan_id']
+    assert line['requests'] == [['PUT', DEVICE_PATH]]
+    assert exc.value.error_code == 'CONTROLLER_UNREACHABLE'
+    assert store.load(plan_id).status is PlanStatus.FAILED

@@ -17,8 +17,12 @@ controller until every one has passed:
 4. the device's ``port_overrides`` still match the plan's fingerprint (``PLAN_STALE``)
 
 A refusal at gate 2 or 3 releases the claim (``status: planned``, lock removed), so the plan
-stays usable from the CLI as the refusal's suggestion promises. From gate 4 on the plan is
-consumed whatever happens: ``superseded``, ``failed`` or ``applied``.
+stays usable from the CLI as the refusal's suggestion promises; so does any exception the
+confirmer raises, a cancelled task included. From the moment the write client is built the
+plan is consumed whatever happens: ``superseded``, ``failed`` or ``applied``, and every
+exception path (a controller error, a POST answered without an id,
+``PROFILE_CREATE_UNVERIFIED``, a bug, a cancelled task, an interrupt) marks it ``failed``
+with an audit line. No path leaves a plan ``applying`` with its lock behind.
 
 Then, on a **fresh client built with explicit credentials** (so it can never be the MCP
 server's shared read-only client; C1): optional ``POST rest/portconf`` for a new profile,
@@ -66,7 +70,9 @@ ELICITATION_UNAVAILABLE = 'ELICITATION_UNAVAILABLE'
 APPLY_DECLINED = 'APPLY_DECLINED'
 PLAN_STALE = 'PLAN_STALE'
 VERIFY_FAILED = 'VERIFY_FAILED'
-_REFUSAL_CODES = frozenset({PLAN_STALE, VERIFY_FAILED})
+#: ``POST rest/portconf`` answered without an ``_id``: a profile may exist that the apply
+#: cannot name, and the port was not assigned. Distinct from ``VERIFY_FAILED`` (a PUT landed).
+PROFILE_CREATE_UNVERIFIED = 'PROFILE_CREATE_UNVERIFIED'
 
 DEFAULT_AUDIT_PATH = Path('~/.local/state/unifi_management_cli/port-writes.jsonl').expanduser()
 #: Overrides the write audit file (a path; ``~`` expanded). Read per apply, like the plan dir.
@@ -245,16 +251,19 @@ async def apply_port_plan(
     created = False
     rollback: PortChangePlan | None = None
     put_response_lost = False
-    factory = client_factory or default_write_client
-    made = factory()
-    client = await made if isinstance(made, Awaitable) else made
+    # True once a gate below has written the plan's final status and audit line itself.
+    settled = False
     try:
+        factory = client_factory or default_write_client
+        made = factory()
+        client = await made if isinstance(made, Awaitable) else made
         async with client:
             device = await client.get_device(plan.switch_id)
             current = cast(list[dict[str, Any]], (device or {}).get('port_overrides') or [])
             if device is None or fingerprint(current) != plan.baseline_fingerprint:
                 store.mark(plan, PlanStatus.SUPERSEDED)
                 audit.write('stale')
+                settled = True
                 raise ToolError(
                     f'{plan.switch_name} port overrides changed since the plan was made',
                     PLAN_STALE,
@@ -267,7 +276,7 @@ async def apply_port_plan(
                 path = client.build_path('rest/portconf')
                 response = await client.post(path, plan.profile.create)
                 audit.requests.append(['POST', path])
-                profile_id = _created_id(response)
+                profile_id = _created_id(response, plan.profile_name)
                 created = True
                 for entry in after:
                     if entry.get('portconf_id') == NEW_PROFILE_PLACEHOLDER:
@@ -311,25 +320,21 @@ async def apply_port_plan(
                     audit.write(
                         'verify_failed', expected=after, got=got, rollback_plan_id=rollback.id
                     )
+                    settled = True
                     raise ToolError(
                         'The controller accepted the write but the re-read does not match '
                         'the plan',
                         VERIFY_FAILED,
                         suggestion='Inspect the port with inspect_switch_port before retrying.',
                     )
-    except ToolError as exc:
-        if exc.error_code in _REFUSAL_CODES:
-            raise  # already recorded by the gate that raised it
-        store.mark(plan, PlanStatus.FAILED)
-        audit.write(
-            'error', error=exc.error_code, **_after_write_facts(created, profile_id, rollback)
-        )
-        raise
-    except Exception as exc:
-        store.mark(plan, PlanStatus.FAILED)
-        audit.write(
-            'error', error=type(exc).__name__, **_after_write_facts(created, profile_id, rollback)
-        )
+    except BaseException as exc:
+        # Every way out of here, a controller error, a bug, a cancelled task or an
+        # interrupt, leaves the plan `failed` with an audit line (unless the gate that raised
+        # already settled it), so no plan is ever left `applying` with its lock behind.
+        if not settled:
+            store.mark(plan, PlanStatus.FAILED)
+            code = exc.error_code if isinstance(exc, ToolError) else type(exc).__name__
+            audit.write('error', error=code, **_after_write_facts(created, profile_id, rollback))
         raise
 
     assert rollback is not None  # saved before the PUT
@@ -391,8 +396,14 @@ def _after_write_facts(
     return facts
 
 
-def _created_id(response: Any) -> str:
-    """The ``_id`` of the profile a ``POST rest/portconf`` created."""
+def _created_id(response: Any, profile_name: str) -> str:
+    """The ``_id`` of the profile a ``POST rest/portconf`` created.
+
+    Raises:
+        ToolError: ``PROFILE_CREATE_UNVERIFIED`` when the answer carries no id. The caller's
+            handler marks the plan failed and audits the POST; the port is never assigned a
+            profile the apply cannot name.
+    """
     data = response
     if isinstance(data, dict) and 'data' in data:
         data = data['data']
@@ -400,7 +411,15 @@ def _created_id(response: Any) -> str:
         data = data[0]
     if isinstance(data, dict) and data.get('_id'):
         return str(data['_id'])
-    raise ToolError('The controller created the profile but returned no id', VERIFY_FAILED)
+    raise ToolError(
+        f'The controller answered the profile POST for {profile_name!r} without an id; the '
+        'port was not changed',
+        PROFILE_CREATE_UNVERIFIED,
+        suggestion=(
+            f'list_port_profiles shows whether a profile named {profile_name!r} now exists '
+            '(delete it in the UI, or plan again: the planner reuses it by name).'
+        ),
+    )
 
 
 def _same_overrides(got: list[dict[str, Any]], expected: list[dict[str, Any]]) -> bool:

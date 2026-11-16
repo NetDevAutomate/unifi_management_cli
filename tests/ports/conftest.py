@@ -86,21 +86,37 @@ class Site:
         self.puts: list[dict[str, Any]] = []
         self.posts: list[dict[str, Any]] = []
         self.next_profile_id = 'prof-new-1'
+        # Failure knobs. A Response is returned instead of the real behaviour; an exception
+        # is raised from the transport (a BaseException included), as a dropped connection or
+        # an interrupt would.
         self.put_response: httpx.Response | None = None
         self.post_response: httpx.Response | None = None
+        self.put_raises: BaseException | None = None
+        self.post_raises: BaseException | None = None
+        #: What ``GET stat/device`` does once a PUT has been sent (the re-read after a write).
+        self.stat_device_after_put: httpx.Response | BaseException | None = None
 
     def routes(self) -> dict[str, Any]:
         return {
-            f'{API}/stat/device': lambda req: legacy([self.device]),
+            f'{API}/stat/device': self._stat_device,
             f'{API}/rest/portconf': self._portconf,
             f'{API}/rest/networkconf': lambda req: legacy(self.networks),
             f'{API}/rest/device/{SWITCH_ID}': self._device_put,
         }
 
+    def _stat_device(self, request: httpx.Request) -> Any:
+        if self.puts and self.stat_device_after_put is not None:
+            if isinstance(self.stat_device_after_put, BaseException):
+                raise self.stat_device_after_put
+            return self.stat_device_after_put
+        return legacy([self.device])
+
     def _portconf(self, request: httpx.Request) -> dict[str, Any]:
         if request.method == 'POST':
             body = json.loads(request.content)
             self.posts.append(body)
+            if self.post_raises is not None:
+                raise self.post_raises
             if self.post_response is not None:
                 return self.post_response
             created = {**body, '_id': self.next_profile_id}
@@ -113,6 +129,8 @@ class Site:
             return legacy([self.device])
         body = json.loads(request.content)
         self.puts.append(body)
+        if self.put_raises is not None:
+            raise self.put_raises
         if self.put_response is not None:
             return self.put_response
         self.device['port_overrides'] = copy.deepcopy(body['port_overrides'])

@@ -54,6 +54,21 @@ The current release is 0.4.0; only the latest release is supported.
   shown, labelled `profile <id>`. A rollback plan inherits the names and is titled with the
   profile it restores. `NEW_PROFILE_PLACEHOLDER` now lives in `ports.plan` (re-exported from
   `ports.profiles`).
+- No failure leaves a port plan locked in `applying` (pre-live review 2026-11-16, S7). A
+  profile `POST rest/portconf` answered without an `_id` raised `VERIFY_FAILED`, which the
+  apply treated as "already recorded" and re-raised without marking the plan or writing an
+  audit line: the plan stayed `applying` with its lock, an orphan profile may have existed, and
+  nothing said so. It is now `PROFILE_CREATE_UNVERIFIED` (the message names the profile; the
+  port is never assigned a profile the apply cannot name), and every exception path out of the
+  apply after the human says yes, a controller error, a failing write-client factory, a bug, a
+  cancelled task or an interrupt (`BaseException`), marks the plan `failed` with an audit line
+  and removes the lock; a gate that settled the plan itself (`PLAN_STALE`, `VERIFY_FAILED`) is
+  not re-marked. An exception the confirmer raises still releases the plan (`planned`).
+  `PortPlanStore.mark` removes the lock even when writing the final status fails. A
+  parametrised test drives thirteen failure knobs of the test site (POST 500, no id, empty,
+  timeout; PUT 400, no change, timeout, interrupt; a re-read that times out or fails after the
+  PUT landed; a stale device; a confirmer that raises; a client factory that raises) and
+  asserts no `.applying` file remains and the status is terminal or `planned` after each.
 - Both controller clients build their base URL from one `Credentials.scheme` (issue 110):
   `from_env` keeps the `UNIFI_URL` scheme (`https` for a bare `UNIFI_HOST`), and the default
   port follows it (`http://x` is `http://x:80`). The sync port-diagnostics client's own rule

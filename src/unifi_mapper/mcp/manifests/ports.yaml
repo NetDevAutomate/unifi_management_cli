@@ -87,8 +87,10 @@ tools:
       rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT
       rest/device, a re-read and a verify (VERIFY_FAILED); a PUT whose response is lost is
       re-read once and counts as applied only if the device matches the plan
-      (put_response_lost: true). Returns the rollback plan id and the CLI command that
-      applies it. Writes the controller.
+      (put_response_lost: true); a profile POST answered without an id is
+      PROFILE_CREATE_UNVERIFIED (the port is not changed). Every failure leaves the plan
+      failed or superseded with an audit line, never applying. Returns the rollback plan id
+      and the CLI command that applies it. Writes the controller.
     priority: P1
     tags: [ports, profile, apply, write, plan, elicitation, rollback]
     parameters:
