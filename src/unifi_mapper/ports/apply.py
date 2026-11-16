@@ -5,12 +5,20 @@ and recorded in issue 019: authority attaches to a stored plan, not to tool argu
 the server itself asks the human. The gates run in this order, and nothing is sent to the
 controller until every one has passed:
 
-1. the plan exists and has not been used (``PLAN_NOT_FOUND``, ``PLAN_ALREADY_USED``)
+1. the plan exists and has not been used (``PLAN_NOT_FOUND``, ``PLAN_ALREADY_USED``), and
+   this apply **claims** it (``PortPlanStore.claim``: an atomic lock file and
+   ``status: applying``) before anything else, so a second apply of the same plan, from
+   another agent session or the CLI, is refused with ``PLAN_ALREADY_USED`` while the first
+   is still waiting on the human (council 2026-11-15, Q1.4)
 2. a held port needs ``allow_held`` on the plan (``HELD_CONFIG_BLOCKED``)
 3. the human confirms through the :class:`Confirmer` the caller supplies: MCP elicitation
    or a terminal prompt (``ELICITATION_UNAVAILABLE`` when the host cannot ask,
    ``APPLY_DECLINED``); the refusal names the CLI command that applies the same plan
 4. the device's ``port_overrides`` still match the plan's fingerprint (``PLAN_STALE``)
+
+A refusal at gate 2 or 3 releases the claim (``status: planned``, lock removed), so the plan
+stays usable from the CLI as the refusal's suggestion promises. From gate 4 on the plan is
+consumed whatever happens: ``superseded``, ``failed`` or ``applied``.
 
 Then, on a **fresh client built with explicit credentials** (so it can never be the MCP
 server's shared read-only client; C1): optional ``POST rest/portconf`` for a new profile,
@@ -156,47 +164,65 @@ async def apply_port_plan(
         raise ToolError(
             f'Plan {plan_id} is {plan.status.value}; a plan is applied at most once',
             PLAN_ALREADY_USED,
-            suggestion='Make a new plan with plan_port_change.',
+            suggestion=_used_suggestion(plan, store),
         )
-    if plan.held and not plan.allow_held:
+    try:
+        plan = store.claim(plan)
+    except FileExistsError:
         raise ToolError(
-            f'Port {plan.port_idx} on {plan.switch_name} is held (UNIFI_HELD_PORTS)',
-            HELD_CONFIG_BLOCKED,
-            suggestion='If the operator agrees, plan again with allow_held=true.',
-        )
+            f'Plan {plan_id} is applying: another apply holds it',
+            PLAN_ALREADY_USED,
+            suggestion=_used_suggestion(
+                plan.model_copy(update={'status': PlanStatus.APPLYING}), store
+            ),
+        ) from None
 
-    if not plan.diff():
-        # Nothing to change. A whole-array PUT still provisions the switch (and can bounce
-        # the port the operator is on), so a no-op plan is consumed without asking or writing.
-        store.mark(plan, PlanStatus.APPLIED)
-        audit = _Audit(audit_path or default_audit_path(), plan)
-        audit.write('noop')
-        return {
-            'applied': False,
-            'noop': True,
-            'plan_id': plan.id,
-            'switch': plan.switch_name,
-            'port': plan.port_idx,
-            'profile_id': plan.profile.existing_id,
-            'profile_name': plan.profile_name,
-            'profile_created': False,
-            'requests': [],
-        }
+    try:
+        if plan.held and not plan.allow_held:
+            raise ToolError(
+                f'Port {plan.port_idx} on {plan.switch_name} is held (UNIFI_HELD_PORTS)',
+                HELD_CONFIG_BLOCKED,
+                suggestion='If the operator agrees, plan again with allow_held=true.',
+            )
 
-    summary = confirmation_summary(plan)
-    decision = await confirmer(plan, summary)
-    if decision is Decision.UNAVAILABLE:
-        raise ToolError(
-            'This host cannot ask the human to confirm, so nothing was written',
-            ELICITATION_UNAVAILABLE,
-            suggestion=f'Apply the same plan from a terminal: {plan.cli_apply_command()}',
-        )
-    if decision is not Decision.ACCEPTED:
-        raise ToolError(
-            'The human declined; nothing was written',
-            APPLY_DECLINED,
-            suggestion=f'To apply later from a terminal: {plan.cli_apply_command()}',
-        )
+        if not plan.diff():
+            # Nothing to change. A whole-array PUT still provisions the switch (and can bounce
+            # the port the operator is on), so a no-op plan is consumed without asking or
+            # writing.
+            store.mark(plan, PlanStatus.APPLIED)
+            audit = _Audit(audit_path or default_audit_path(), plan)
+            audit.write('noop')
+            return {
+                'applied': False,
+                'noop': True,
+                'plan_id': plan.id,
+                'switch': plan.switch_name,
+                'port': plan.port_idx,
+                'profile_id': plan.profile.existing_id,
+                'profile_name': plan.profile_name,
+                'profile_created': False,
+                'requests': [],
+            }
+
+        summary = confirmation_summary(plan)
+        decision = await confirmer(plan, summary)
+        if decision is Decision.UNAVAILABLE:
+            raise ToolError(
+                'This host cannot ask the human to confirm, so nothing was written',
+                ELICITATION_UNAVAILABLE,
+                suggestion=f'Apply the same plan from a terminal: {plan.cli_apply_command()}',
+            )
+        if decision is not Decision.ACCEPTED:
+            raise ToolError(
+                'The human declined; nothing was written',
+                APPLY_DECLINED,
+                suggestion=f'To apply later from a terminal: {plan.cli_apply_command()}',
+            )
+    except BaseException:
+        # Nothing has been read from or sent to the controller: the plan is still good, so
+        # give it back (the CLI command in the suggestion must work).
+        store.release(plan)
+        raise
 
     audit = _Audit(audit_path or default_audit_path(), plan)
     # Known as soon as they exist so an error after a write can report them (an orphan
@@ -292,6 +318,17 @@ async def apply_port_plan(
         'cli_rollback': rollback.cli_apply_command(),
         'requests': audit.requests,
     }
+
+
+def _used_suggestion(plan: PortChangePlan, store: PortPlanStore) -> str:
+    """What to do with a plan that is not ``planned``: a new plan, or judge a stuck claim."""
+    if plan.status is PlanStatus.APPLYING:
+        return (
+            'Another apply of this plan is in progress (or died mid-apply). Wait for it; if '
+            f'no apply is running, inspect the port, then remove {store.lock_path(plan.id)} '
+            'and make a new plan with plan_port_change.'
+        )
+    return 'Make a new plan with plan_port_change.'
 
 
 def _after_write_facts(

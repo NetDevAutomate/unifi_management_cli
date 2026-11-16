@@ -402,7 +402,9 @@ attaches to the **plan**, not to arguments: `ports plan` reads the switch, compu
 no terminal and no `--yes` it exits 3 and writes nothing), then refuses with zero writes when the
 plan is unknown or already used, when the port is listed in `UNIFI_HELD_PORTS` and the plan was
 not made with `--allow-held`, or when the device's overrides no longer match the fingerprint
-(`PLAN_STALE`). It then sends one `PUT`, re-reads and verifies, appends to
+(`PLAN_STALE`). It claims the plan first (`status: applying`, an atomic `<id>.applying` lock
+beside the plan file), so an agent applying the same plan at the same moment is refused with
+`PLAN_ALREADY_USED`; a decline or a held refusal gives the plan back (`planned`). It then sends one `PUT`, re-reads and verifies, appends to
 `~/.local/state/unifi_management_cli/port-writes.jsonl`, and saves a rollback plan whose apply
 command it prints. The MCP server shares the plan store, so a plan an agent made with
 `plan_port_change` applies from here, which is the recovery path if the port change cut the

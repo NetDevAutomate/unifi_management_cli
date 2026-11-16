@@ -8,6 +8,12 @@ one port changes, and a fingerprint of the before-array so apply can refuse a pl
 device has moved on from (``PLAN_STALE``). A plan is immutable once written; its
 ``status`` is the only field the store updates.
 
+Apply **claims** a plan before it asks the human (:meth:`PortPlanStore.claim`): an atomic
+``<id>.applying`` lock file (``O_CREAT | O_EXCL``) plus ``status: applying``. Two applies of
+one plan, from two agent sessions or an agent and the CLI, therefore ask once and write once;
+the loser sees ``PLAN_ALREADY_USED``. A claim the gates then refuse (declined, no elicitation,
+held) is released, so the plan stays usable from the CLI as the refusal promises.
+
 Plans live under ``~/.local/state/unifi_management_cli/port-plans/`` (or ``UNIFI_PORT_PLAN_DIR``)
 so that a plan made over MCP can be applied from the CLI on another path (Wi-Fi) if the port
 change cuts the agent's own connection. The MCP server and the CLI must read the same
@@ -39,6 +45,7 @@ class PlanStatus(StrEnum):
     """A plan's lifecycle; the only field the store rewrites after creation."""
 
     PLANNED = 'planned'
+    APPLYING = 'applying'
     APPLIED = 'applied'
     FAILED = 'failed'
     SUPERSEDED = 'superseded'
@@ -170,10 +177,48 @@ class PortPlanStore:
         return PortChangePlan.model_validate_json(path.read_text())
 
     def mark(self, plan: PortChangePlan, status: PlanStatus) -> PortChangePlan:
-        """Save and return a copy of ``plan`` with ``status``."""
+        """Save and return a copy of ``plan`` with ``status``.
+
+        A terminal status (anything but ``PLANNED`` and ``APPLYING``) also removes the
+        ``.applying`` lock, so a finished plan leaves nothing behind.
+        """
         updated = plan.model_copy(update={'status': status})
         self.save(updated)
+        if status not in (PlanStatus.PLANNED, PlanStatus.APPLYING):
+            self._unlock(plan.id)
         return updated
+
+    def lock_path(self, plan_id: str) -> Path:
+        """The lock file a claim creates for ``plan_id``."""
+        return self._path(plan_id).with_suffix('.applying')
+
+    def claim(self, plan: PortChangePlan) -> PortChangePlan:
+        """Take ``plan`` for one apply: create its lock atomically and mark it ``APPLYING``.
+
+        Raises:
+            FileExistsError: another apply holds the plan (or died holding it; the lock path
+                is in the error so the operator can judge and remove it).
+        """
+        self._dir.mkdir(parents=True, exist_ok=True)
+        lock = self.lock_path(plan.id)
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            os.write(fd, f'{os.getpid()}\n'.encode())
+        finally:
+            os.close(fd)
+        return self.mark(plan, PlanStatus.APPLYING)
+
+    def release(self, plan: PortChangePlan) -> PortChangePlan:
+        """Give a claimed plan back: ``PLANNED`` again, lock removed. Idempotent."""
+        updated = self.mark(plan, PlanStatus.PLANNED)
+        self._unlock(plan.id)
+        return updated
+
+    def _unlock(self, plan_id: str) -> None:
+        try:
+            self.lock_path(plan_id).unlink()
+        except FileNotFoundError:
+            pass
 
     def list(self) -> list[PortChangePlan]:
         """Every stored plan, oldest first (ids sort by creation time)."""

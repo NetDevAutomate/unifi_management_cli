@@ -615,7 +615,14 @@ is `UNIFI_MCP_ALLOW_ACTIVE_PROBES`'s: any value but `1` stops the server with ex
 port is in `UNIFI_HELD_PORTS` and the plan was not made with `allow_held`),
 `ELICITATION_UNAVAILABLE` (the client declared no elicitation capability; the suggestion is the
 CLI command), `APPLY_DECLINED`, then `PLAN_STALE` (the device's `port_overrides` no longer
-match the fingerprint taken at plan time). Then, on a **fresh client built from explicit
+match the fingerprint taken at plan time). Before the held and confirmation gates the apply
+**claims** the plan: an atomic `<id>.applying` lock file beside the plan and `status:
+applying`, so two applies of one plan (two agent sessions, or an agent and the CLI) ask the
+human once and write once; the second gets `PLAN_ALREADY_USED` with the lock path in its
+suggestion. A refusal at the held or confirmation gate releases the claim (`planned` again),
+so the CLI command the refusal names still works; from the stale check on, the plan is
+consumed whatever happens (`superseded`, `failed`, `applied`). A plan left `applying` means an
+apply is running or died mid-apply: inspect the port, then remove the lock and plan again. Then, on a **fresh client built from explicit
 credentials**, never the shared read-only one: an optional `POST rest/portconf` for a new
 profile, one `PUT rest/device/{id}` with the whole merged array (every other port's entry
 field-identical), a re-read and a field-level verify (`VERIFY_FAILED`). Every attempt appends

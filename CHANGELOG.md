@@ -28,6 +28,13 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Fixed
 
+- `apply_port_plan` claims the plan atomically before asking the human (`PlanStatus.APPLYING`
+  and an `<id>.applying` lock created with `O_CREAT | O_EXCL`), so two concurrent applies of
+  one plan, from two agent sessions or an agent and the CLI, ask once and write once; the
+  second is refused with `PLAN_ALREADY_USED` and the lock path in the suggestion. A refusal at
+  the held or confirmation gate releases the claim (`planned` again, lock removed) so the CLI
+  command the refusal names still works; from the stale check on the final status stands and
+  the lock is removed with it. Council 2026-11-15, Q1.4.
 - `apply_port_plan` saves the rollback plan after the gates pass and before the PUT, with a
   created profile's real id pinned in place of the placeholder, so a write that lands but
   fails to verify (or whose response is lost) still has an undo, and the rollback of a

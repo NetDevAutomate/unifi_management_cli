@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import httpx
 import json
 import pytest
@@ -455,3 +456,169 @@ def test_fingerprint_flips_on_a_non_target_field_change() -> None:
     changed = copy.deepcopy(OVERRIDES)
     changed[0]['poe_mode'] = 'off'
     assert fingerprint(OVERRIDES) != fingerprint(changed)
+
+
+# --- Q1.4: two applies of one plan at once ------------------------------------------------
+
+
+class BarrierConfirmer:
+    """Holds every caller at the prompt until ``arrivals`` of them are waiting, then answers."""
+
+    def __init__(self, arrivals: int, decision: Decision = Decision.ACCEPTED) -> None:
+        self.decision = decision
+        self._event = asyncio.Event()
+        self._arrivals = arrivals
+        self.waiting = 0
+        self.asked = 0
+
+    async def __call__(self, plan: Any, summary: dict[str, Any]) -> Decision:
+        self.asked += 1
+        self.waiting += 1
+        if self.waiting >= self._arrivals:
+            self._event.set()
+        await self._event.wait()
+        return self.decision
+
+    def release(self) -> None:
+        self._event.set()
+
+
+async def _apply_outcome(**kw: Any) -> dict[str, Any] | ToolError:
+    try:
+        return await apply_port_plan(**kw)
+    except ToolError as exc:
+        return exc
+
+
+async def test_concurrent_applies_of_one_plan_write_once_and_ask_once(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    confirmer = BarrierConfirmer(arrivals=1)
+    # Only the first caller ever reaches the prompt; the barrier is opened by the test so the
+    # second caller has provably been refused while the first is still waiting on the human.
+    confirmer._event.clear()
+    confirmer._arrivals = 99
+    kw = {'store': store, 'client_factory': writer(controller), 'audit_path': tmp_path / 'w'}
+    first = asyncio.create_task(_apply_outcome(plan_id=plan_id, confirmer=confirmer, **kw))
+    for _ in range(50):
+        await asyncio.sleep(0)
+        if confirmer.waiting:
+            break
+    assert confirmer.waiting == 1, 'the first apply must be at the prompt'
+    assert store.load(plan_id).status is PlanStatus.APPLYING
+
+    second = await _apply_outcome(plan_id=plan_id, confirmer=confirmer, **kw)
+    assert isinstance(second, ToolError) and second.error_code == PLAN_ALREADY_USED
+    assert 'applying' in second.message
+    assert confirmer.asked == 1
+
+    confirmer.release()
+    result = await first
+    assert isinstance(result, dict) and result['applied'] is True
+    assert len(write_requests(controller)) == 1
+    assert store.load(plan_id).status is PlanStatus.APPLIED
+    assert not (store.directory / f'{plan_id}.applying').exists()
+
+
+async def test_two_applies_racing_the_claim_write_exactly_once(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    confirmer = BarrierConfirmer(arrivals=1)
+    kw = {'store': store, 'client_factory': writer(controller), 'audit_path': tmp_path / 'w'}
+    outcomes = await asyncio.gather(
+        _apply_outcome(plan_id=plan_id, confirmer=confirmer, **kw),
+        _apply_outcome(plan_id=plan_id, confirmer=confirmer, **kw),
+    )
+    applied = [o for o in outcomes if isinstance(o, dict)]
+    refused = [o for o in outcomes if isinstance(o, ToolError)]
+    assert len(applied) == 1 and len(refused) == 1
+    assert refused[0].error_code == PLAN_ALREADY_USED
+    assert confirmer.asked == 1
+    assert len(write_requests(controller)) == 1
+
+
+@pytest.mark.parametrize(
+    ('decision', 'code'),
+    [(Decision.DECLINED, APPLY_DECLINED), (Decision.UNAVAILABLE, ELICITATION_UNAVAILABLE)],
+)
+async def test_a_refused_claim_releases_the_plan_for_the_cli(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path, decision: Decision, code: str
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    kw = {'store': store, 'client_factory': writer(controller), 'audit_path': tmp_path / 'w'}
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(plan_id, Confirmer(decision), **kw)
+    assert exc.value.error_code == code
+    assert store.load(plan_id).status is PlanStatus.PLANNED
+    assert not (store.directory / f'{plan_id}.applying').exists()
+    # The suggestion promised the CLI could apply it: it can.
+    result = await apply_port_plan(plan_id, Confirmer(Decision.ACCEPTED), **kw)
+    assert result['applied'] is True
+
+
+async def test_a_held_refusal_releases_the_claim(
+    controller: FakeController, store: PortPlanStore, tmp_path: Path, held_port_5: HeldPorts
+) -> None:
+    plan_id = await make_plan(controller, store, port=5, profile_id=ACCESS_HOME, held=held_port_5)
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=tmp_path / 'w',
+        )
+    assert exc.value.error_code == HELD_CONFIG_BLOCKED
+    assert store.load(plan_id).status is PlanStatus.PLANNED
+    assert not (store.directory / f'{plan_id}.applying').exists()
+
+
+async def test_a_stale_or_failed_apply_keeps_its_final_status_and_drops_the_lock(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    site.put_response = httpx.Response(200, json=legacy([site.device]))
+    kw = {'store': store, 'client_factory': writer(controller), 'audit_path': tmp_path / 'w'}
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(plan_id, Confirmer(Decision.ACCEPTED), **kw)
+    assert exc.value.error_code == VERIFY_FAILED
+    assert store.load(plan_id).status is PlanStatus.FAILED
+    assert not (store.directory / f'{plan_id}.applying').exists()
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(plan_id, Confirmer(Decision.ACCEPTED), **kw)
+    assert exc.value.error_code == PLAN_ALREADY_USED
+
+
+def test_claim_is_atomic_and_release_restores_planned(store: PortPlanStore) -> None:
+    from tests.mcp.test_port_writes import _plan
+
+    plan = _plan()
+    store.save(plan)
+    claimed = store.claim(plan)
+    assert claimed.status is PlanStatus.APPLYING
+    assert store.load(plan.id).status is PlanStatus.APPLYING
+    assert (store.directory / f'{plan.id}.applying').is_file()
+    with pytest.raises(FileExistsError):
+        store.claim(store.load(plan.id))
+    released = store.release(claimed)
+    assert released.status is PlanStatus.PLANNED
+    assert store.load(plan.id).status is PlanStatus.PLANNED
+    assert not (store.directory / f'{plan.id}.applying').exists()
+    store.release(released)  # idempotent: no lock, no error
+
+
+def test_an_orphaned_lock_from_a_crashed_apply_is_reported_as_applying(
+    store: PortPlanStore,
+) -> None:
+    from tests.mcp.test_port_writes import _plan
+
+    plan = _plan()
+    store.save(plan)
+    store.claim(plan)
+    # The process died between claim and outcome: the plan reads as applying and a second
+    # apply is refused with the lock path in the suggestion, so the operator can judge it.
+    assert store.load(plan.id).status is PlanStatus.APPLYING
+    with pytest.raises(FileExistsError):
+        store.claim(store.load(plan.id))
