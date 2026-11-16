@@ -2,7 +2,7 @@
 title: "A contract suite for the ports tools over real MCP stdio with a recorded controller"
 date: 2026-11-15
 status: resolved
-resolved_by: 86c4bf8 (the suite), b069d7e (Q1.4, atomic claim), and the Q1.7 lost-PUT commit that closed this issue
+resolved_by: 86c4bf8 (the suite); b069d7e (Q1.4, atomic claim) and e90ade2 (Q1.7, lost PUT response) landed on the same path
 severity: medium
 components: [ports, mcp/tools/ports, tests]
 found_by: 2026-11-15 test-and-docs review council (trunk-port repo, docs/council/2026-11-15-test-and-docs-review/), filed by the arbitration
@@ -67,8 +67,8 @@ Built as decided, in `tests/contract/` (commit `86c4bf8`), with two departures f
 
 - The stub speaks **HTTPS on localhost** with a self-signed certificate generated per stub
   (`cryptography` is already a dependency through `asyncssh`), because both controller clients
-  hard-code `https://` and the sync one chooses the scheme by port. No production code changed
-  for the URL.
+  hard-code `https://` and the sync one chooses the scheme by port (filed as issue 110). No
+  production code changed for the URL.
 - The server did need one production change to run against a scratch directory:
   `UNIFI_PORT_PLAN_DIR` and `UNIFI_PORT_WRITE_AUDIT`, read when a `PortPlanStore` or an apply is
   built so a value from the config file applies. Both are plain settings the MCP loader passes
@@ -87,5 +87,5 @@ step and was not run.
 
 Two more council items landed on the same path and are covered by the suite's shape:
 `b069d7e` (Q1.4) claims a plan atomically before asking, so two applies ask once and write once;
-and the Q1.7 commit re-reads the device once when the PUT's response is lost and counts the write
+and `e90ade2` (Q1.7) re-reads the device once when the PUT's response is lost and counts the write
 as applied only if the device matches the plan.
