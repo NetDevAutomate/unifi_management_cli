@@ -43,7 +43,7 @@ host, and both forms keep producing HTTPS.
 
 ## Resolution (2026-11-16)
 
-Fixed as recommended in commit `1468962`:
+Fixed as recommended in commit `541c18c`:
 
 - `Credentials` has `scheme: Literal['http', 'https'] = 'https'`. `from_env` sets it from the
   `UNIFI_URL` prefix; a bare `UNIFI_HOST`, or a URL without a scheme, is `https`.
