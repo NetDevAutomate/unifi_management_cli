@@ -28,6 +28,13 @@ status records the outcome. The rollback plan is saved after the gates pass and 
 PUT (with a created profile's real id pinned in), so a write that lands but fails to verify
 still has an undo; a controller error after a write is possible (the POST may have created
 the profile, the PUT may have landed) and the audit line records which requests were sent.
+
+A **lost PUT response** (council 2026-11-15, Q1.7): the request left, no answer came back
+(a timeout, a dropped connection; ``UniFiClient`` reports these as ``CONTROLLER_UNREACHABLE``,
+and anything that is not a ``ToolError`` is treated the same). The write may have landed. The
+device is re-read once: if its overrides match the plan the write did land, the plan is
+``applied`` and the result carries ``put_response_lost: true``; otherwise it is ``failed`` and
+recorded as before. An HTTP error (``API_ERROR``) is a definite answer and is not re-read.
 """
 
 from __future__ import annotations
@@ -42,7 +49,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 from unifi_mapper.core.utils.auth import get_credentials
 from unifi_mapper.core.utils.client import UniFiClient
-from unifi_mapper.core.utils.errors import ToolError
+from unifi_mapper.core.utils.errors import ErrorCodes, ToolError
 from unifi_mapper.ports.overrides import fingerprint
 from unifi_mapper.ports.plan import PlanStatus, PortChangePlan, PortPlanStore
 from unifi_mapper.ports.profiles import NEW_PROFILE_PLACEHOLDER
@@ -230,6 +237,7 @@ async def apply_port_plan(
     profile_id: str | None = None
     created = False
     rollback: PortChangePlan | None = None
+    put_response_lost = False
     factory = client_factory or default_write_client
     made = factory()
     client = await made if isinstance(made, Awaitable) else made
@@ -275,19 +283,33 @@ async def apply_port_plan(
                 if key in device:
                     body[key] = device[key]
             device_path = client.build_path(f'rest/device/{plan.switch_id}')
-            await client.put(device_path, body)
             audit.requests.append(['PUT', device_path])
-
-            reread = await client.get_device(plan.switch_id)
-            got = cast(list[dict[str, Any]], (reread or {}).get('port_overrides') or [])
-            if not _same_overrides(got, after):
-                store.mark(plan, PlanStatus.FAILED)
-                audit.write('verify_failed', expected=after, got=got, rollback_plan_id=rollback.id)
-                raise ToolError(
-                    'The controller accepted the write but the re-read does not match the plan',
-                    VERIFY_FAILED,
-                    suggestion='Inspect the port with inspect_switch_port before retrying.',
-                )
+            try:
+                await client.put(device_path, body)
+            except Exception as exc:
+                if not _response_lost(exc):
+                    raise
+                # The request left and no answer came back; the write may have landed. One
+                # re-read decides: a device that matches the plan was written.
+                reread = await client.get_device(plan.switch_id)
+                got = cast(list[dict[str, Any]], (reread or {}).get('port_overrides') or [])
+                if not _same_overrides(got, after):
+                    raise
+                put_response_lost = True
+            else:
+                reread = await client.get_device(plan.switch_id)
+                got = cast(list[dict[str, Any]], (reread or {}).get('port_overrides') or [])
+                if not _same_overrides(got, after):
+                    store.mark(plan, PlanStatus.FAILED)
+                    audit.write(
+                        'verify_failed', expected=after, got=got, rollback_plan_id=rollback.id
+                    )
+                    raise ToolError(
+                        'The controller accepted the write but the re-read does not match '
+                        'the plan',
+                        VERIFY_FAILED,
+                        suggestion='Inspect the port with inspect_switch_port before retrying.',
+                    )
     except ToolError as exc:
         if exc.error_code in _REFUSAL_CODES:
             raise  # already recorded by the gate that raised it
@@ -305,7 +327,8 @@ async def apply_port_plan(
 
     assert rollback is not None  # saved before the PUT
     store.mark(plan, PlanStatus.APPLIED)
-    audit.write('applied', profile_id=profile_id, rollback_plan_id=rollback.id)
+    extra: dict[str, Any] = {'put_response_lost': True} if put_response_lost else {}
+    audit.write('applied', profile_id=profile_id, rollback_plan_id=rollback.id, **extra)
     return {
         'applied': True,
         'plan_id': plan.id,
@@ -317,7 +340,21 @@ async def apply_port_plan(
         'rollback_plan_id': rollback.id,
         'cli_rollback': rollback.cli_apply_command(),
         'requests': audit.requests,
+        **extra,
     }
+
+
+def _response_lost(exc: BaseException) -> bool:
+    """Whether a PUT failure means "no answer came back" rather than "the controller said no".
+
+    ``UniFiClient`` turns every ``httpx.RequestError`` (timeouts, dropped connections) into
+    ``CONTROLLER_UNREACHABLE``; an HTTP status or an API ``rc: error`` is ``API_ERROR``, a
+    definite reply. Anything that is not a ``ToolError`` escaped the client's own handling
+    and is treated as lost too.
+    """
+    if isinstance(exc, ToolError):
+        return exc.error_code == ErrorCodes.CONTROLLER_UNREACHABLE
+    return True
 
 
 def _used_suggestion(plan: PortChangePlan, store: PortPlanStore) -> str:

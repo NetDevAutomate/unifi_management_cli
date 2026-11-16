@@ -1,7 +1,8 @@
 ---
 title: "A contract suite for the ports tools over real MCP stdio with a recorded controller"
 date: 2026-11-15
-status: open
+status: resolved
+resolved_by: 86c4bf8 (the suite), b069d7e (Q1.4, atomic claim), and the Q1.7 lost-PUT commit that closed this issue
 severity: medium
 components: [ports, mcp/tools/ports, tests]
 found_by: 2026-11-15 test-and-docs review council (trunk-port repo, docs/council/2026-11-15-test-and-docs-review/), filed by the arbitration
@@ -59,3 +60,32 @@ elicitation, not by the gate.
 About a day: the stub, the capture script, the subprocess test, and a controller URL override
 if the server does not already accept one. 10-30 s per run for the `uvx` build. A manual,
 reviewed re-capture after a controller upgrade; never a CI job.
+
+## Resolution (2026-11-16)
+
+Built as decided, in `tests/contract/` (commit `86c4bf8`), with two departures from the table:
+
+- The stub speaks **HTTPS on localhost** with a self-signed certificate generated per stub
+  (`cryptography` is already a dependency through `asyncssh`), because both controller clients
+  hard-code `https://` and the sync one chooses the scheme by port. No production code changed
+  for the URL.
+- The server did need one production change to run against a scratch directory:
+  `UNIFI_PORT_PLAN_DIR` and `UNIFI_PORT_WRITE_AUDIT`, read when a `PortPlanStore` or an apply is
+  built so a value from the config file applies. Both are plain settings the MCP loader passes
+  through.
+
+What runs: 23 stdio tests (each a fresh `unifi-mcp` subprocess, direct surface, real `mcp`
+`ClientSession`), 5 scrub tests, 4 manifest tests, 5 tests of the capture script's scrub; about
+18 s in total, offline, in the default `pytest` run, marker `contract`. The consumer side
+(trunk `docs/issues/001`) can run the same subprocess from `server_command` pinned to a ref at or
+after `86c4bf8`.
+
+The recordings are synthetic, built to the live distribution described above (the five
+`remote-user-vpn` networks and two WANs without a VLAN, sparse overrides, the uplink on port 5),
+not a capture: the capture script was written and its scrub unit-tested, but it is a human-run
+step and was not run.
+
+Two more council items landed on the same path and are covered by the suite's shape:
+`b069d7e` (Q1.4) claims a plan atomically before asking, so two applies ask once and write once;
+and the Q1.7 commit re-reads the device once when the PUT's response is lost and counts the write
+as applied only if the device matches the plan.

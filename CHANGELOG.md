@@ -28,6 +28,14 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Fixed
 
+- `apply_port_plan` treats a lost PUT response as "may have landed", not as a failure: when
+  the request left and no answer came back (`CONTROLLER_UNREACHABLE` from the client, or any
+  exception that is not a `ToolError`) the device is re-read once; if its overrides match the
+  plan the write landed, the plan is `applied` and the result and audit line carry
+  `put_response_lost: true`; otherwise the plan is `failed` and recorded as before. An HTTP
+  error is a definite answer and is not re-read. The write audit's `requests` now records the
+  PUT when it is sent rather than when it is answered, so a refused or lost PUT shows there
+  too. Council 2026-11-15, Q1.7.
 - `apply_port_plan` claims the plan atomically before asking the human (`PlanStatus.APPLYING`
   and an `<id>.applying` lock created with `O_CREAT | O_EXCL`), so two concurrent applies of
   one plan, from two agent sessions or an agent and the CLI, ask once and write once; the

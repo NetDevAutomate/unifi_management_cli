@@ -429,7 +429,7 @@ failed call. On the direct surface a failure is a single text block,
 | `ACTIVE_PROBES_DISABLED` | The tool runs a command on the gateway over SSH and the server was not started with `UNIFI_MCP_ALLOW_ACTIVE_PROBES=1`; the message names the command, the suggestion the variable and the `unifi-mapper` command to run instead |
 | `PORT_WRITES_DISABLED` | `apply_port_plan` was named while the server was not started with `UNIFI_MCP_ALLOW_PORT_WRITES=1`; the suggestion gives `unifi-mapper ports apply --plan <id>` and the variable |
 | `PLAN_BOUND_DIRECT_ONLY` | `apply_port_plan` was named through `execute_tool` while it is registered; it must be called as its own tool, because the confirmation (elicitation) needs that call's request context |
-| `PLAN_NOT_FOUND`, `PLAN_ALREADY_USED`, `HELD_CONFIG_BLOCKED`, `ELICITATION_UNAVAILABLE`, `APPLY_DECLINED`, `PLAN_STALE`, `VERIFY_FAILED` | `apply_port_plan`'s gates, in order; the first six mean nothing was written. `VERIFY_FAILED` means the write landed but the re-read differs: a rollback plan was saved before the PUT. A plain controller error (`API_ERROR` and friends) can arrive after the profile POST or the device PUT; the write audit's `requests` says which were sent (see [Port writes](#port-writes-opt-in)) |
+| `PLAN_NOT_FOUND`, `PLAN_ALREADY_USED`, `HELD_CONFIG_BLOCKED`, `ELICITATION_UNAVAILABLE`, `APPLY_DECLINED`, `PLAN_STALE`, `VERIFY_FAILED` | `apply_port_plan`'s gates, in order; the first six mean nothing was written. `VERIFY_FAILED` means the write landed but the re-read differs: a rollback plan was saved before the PUT. A plain controller error (`API_ERROR` and friends) can arrive after the profile POST or the device PUT; the write audit's `requests` says which were sent. A PUT whose response is lost (`CONTROLLER_UNREACHABLE`) is re-read once: a device that matches the plan is `applied` with `put_response_lost: true`, anything else is `failed` (see [Port writes](#port-writes-opt-in)) |
 | `INVALID_PARAMETERS` | Unknown key or a type/range error; the envelope adds `parameters` and `input_schema` |
 | `CONFIG_MISSING` | The tool's credential family isn't ready, or the Keychain/1Password lookup didn't finish in time; names the files tried |
 | `TIMEOUT` | The call exceeded `UNIFI_MCP_TOOL_TIMEOUT` (270 s by default) |
@@ -625,7 +625,12 @@ consumed whatever happens (`superseded`, `failed`, `applied`). A plan left `appl
 apply is running or died mid-apply: inspect the port, then remove the lock and plan again. Then, on a **fresh client built from explicit
 credentials**, never the shared read-only one: an optional `POST rest/portconf` for a new
 profile, one `PUT rest/device/{id}` with the whole merged array (every other port's entry
-field-identical), a re-read and a field-level verify (`VERIFY_FAILED`). Every attempt appends
+field-identical), a re-read and a field-level verify (`VERIFY_FAILED`). When the PUT's
+response is lost (a timeout or a dropped connection, `CONTROLLER_UNREACHABLE`; the request
+left and the write may have landed) the device is re-read once: if its overrides match the
+plan the write landed, the plan is `applied` and the result and audit line carry
+`put_response_lost: true`; otherwise the plan is `failed` with the error, as for any other
+controller error. An HTTP error is a definite answer and is not re-read. Every attempt appends
 one line to `~/.local/state/unifi_management_cli/port-writes.jsonl` (`UNIFI_PORT_WRITE_AUDIT`);
 the MCP call log records the call like any other. On success a rollback plan is saved and its
 CLI command returned, so the change can be undone from a terminal on another path if the port
@@ -908,7 +913,7 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 
 | Tool | Family | Marks | Description |
 | --- | --- | --- | --- |
-| `apply_port_plan` | `controller` | mutating | Apply a plan from plan_port_change to the controller after the human confirms. Gates, in order, each refusing with zero writes: PLAN_NOT_FOUND, PLAN_ALREADY_USED, HELD_CONFIG_BLOCKED (a held port needs a plan made with allow_held), ELICITATION_UNAVAILABLE (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED, PLAN_STALE (the port overrides changed since the plan). Then, on a fresh client: the rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT rest/device, a re-read and a verify (VERIFY_FAILED). Returns the rollback plan id and the CLI command that applies it. Writes the controller. |
+| `apply_port_plan` | `controller` | mutating | Apply a plan from plan_port_change to the controller after the human confirms. Gates, in order, each refusing with zero writes: PLAN_NOT_FOUND, PLAN_ALREADY_USED, HELD_CONFIG_BLOCKED (a held port needs a plan made with allow_held), ELICITATION_UNAVAILABLE (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED, PLAN_STALE (the port overrides changed since the plan). Then, on a fresh client: the rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT rest/device, a re-read and a verify (VERIFY_FAILED); a PUT whose response is lost is re-read once and counts as applied only if the device matches the plan (put_response_lost: true). Returns the rollback plan id and the CLI command that applies it. Writes the controller. |
 | `list_port_profiles` | `controller` |  | Every port profile on the site (rest/portconf), summarised: id, name, forward mode, native network and VLAN, tagged VLANs ('all' for a forward-all trunk), speed, PoE mode, how many port overrides use it, and the name the naming standard would give it. The ids feed plan_port_change. Read-only. |
 | `plan_port_change` | `controller` | writes a local file | Plan moving one switch port to a port profile: an existing profile by id, or a trunk described by its native network and tagged networks (an existing profile with the standard name is reused, otherwise the plan carries the payload to create one). Reads the controller, writes a plan file under ~/.local/state/unifi_management_cli/port-plans and changes nothing. Returns the plan id, the whole-array diff (only the target port changes), whether the port is held (UNIFI_HELD_PORTS) and the CLI command that applies it. Apply with apply_port_plan (when the server allows port writes) or `unifi-mapper ports apply --plan ID`. |
 

@@ -79,8 +79,10 @@ tools:
       (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED,
       PLAN_STALE (the port overrides changed since the plan). Then, on a fresh client: the
       rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT
-      rest/device, a re-read and a verify (VERIFY_FAILED). Returns the rollback plan id and
-      the CLI command that applies it. Writes the controller.
+      rest/device, a re-read and a verify (VERIFY_FAILED); a PUT whose response is lost is
+      re-read once and counts as applied only if the device matches the plan
+      (put_response_lost: true). Returns the rollback plan id and the CLI command that
+      applies it. Writes the controller.
     priority: P1
     tags: [ports, profile, apply, write, plan, elicitation, rollback]
     parameters:

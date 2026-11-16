@@ -7,7 +7,7 @@ import httpx
 import json
 import pytest
 from pathlib import Path
-from tests.fake_controller import CREDENTIALS, FakeController, legacy, serving
+from tests.fake_controller import API, CREDENTIALS, FakeController, legacy, serving
 from tests.ports.conftest import ACCESS_HOME, SWITCH_ID, SWITCH_MAC, TRUNK_ALL, Site
 from typing import Any
 from unifi_mapper.core.utils.client import UniFiClient
@@ -28,6 +28,9 @@ from unifi_mapper.ports.held import HeldPorts
 from unifi_mapper.ports.overrides import merge_port_override
 from unifi_mapper.ports.plan import PlanStatus, PortPlanStore
 from unifi_mapper.ports.planner import plan_port_change
+
+
+DEVICE_PATH = f'{API}/rest/device/{SWITCH_ID}'
 
 
 class Confirmer:
@@ -397,7 +400,9 @@ async def test_put_failure_after_profile_create_records_the_orphan_and_the_rollb
     record = json.loads(audit.read_text().splitlines()[-1])
     assert record['outcome'] == 'error'
     assert record['created_profile_id'] == 'prof-new-1'
-    assert record['requests'] == [['POST', '/proxy/network/api/s/default/rest/portconf']]
+    # Both were sent; the PUT is recorded when it leaves, not when it is answered, so a
+    # lost response (Q1.7) and a refused one both show it.
+    assert record['requests'] == [['POST', f'{API}/rest/portconf'], ['PUT', DEVICE_PATH]]
     assert store.load(record['rollback_plan_id']).status is PlanStatus.PLANNED
     assert store.load(plan_id).status is PlanStatus.FAILED
 
@@ -622,3 +627,71 @@ def test_an_orphaned_lock_from_a_crashed_apply_is_reported_as_applying(
     assert store.load(plan.id).status is PlanStatus.APPLYING
     with pytest.raises(FileExistsError):
         store.claim(store.load(plan.id))
+
+
+# --- Q1.7: the PUT landed but its response was lost ----------------------------------------
+
+
+def _put_applies_then_times_out(site: Site) -> None:
+    """Make the fake apply the PUT and then raise ``httpx.ReadTimeout`` instead of answering."""
+    real = site._device_put
+
+    def put(request: httpx.Request) -> Any:
+        if request.method == 'PUT':
+            real(request)  # the controller took the write
+            raise httpx.ReadTimeout('the response never arrived', request=request)
+        return real(request)
+
+    site._device_put = put  # type: ignore[method-assign]
+
+
+async def test_a_lost_put_response_whose_write_landed_is_a_success(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+    _put_applies_then_times_out(site)
+    controller.routes.update(site.routes())
+    audit = tmp_path / 'w.jsonl'
+    result = await apply_port_plan(
+        plan_id,
+        Confirmer(Decision.ACCEPTED),
+        store=store,
+        client_factory=writer(controller),
+        audit_path=audit,
+    )
+    assert result['applied'] is True
+    assert result['put_response_lost'] is True
+    assert result['requests'] == [['PUT', DEVICE_PATH]]
+    assert result['rollback_plan_id']
+    assert store.load(plan_id).status is PlanStatus.APPLIED
+    line = json.loads(audit.read_text().splitlines()[-1])
+    assert line['outcome'] == 'applied' and line['put_response_lost'] is True
+    assert line['rollback_plan_id'] == result['rollback_plan_id']
+    assert len(write_requests(controller)) == 1
+
+
+async def test_a_lost_put_response_whose_write_did_not_land_is_still_failed(
+    controller: FakeController, site: Site, store: PortPlanStore, tmp_path: Path
+) -> None:
+    plan_id = await make_plan(controller, store, profile_id=TRUNK_ALL)
+
+    def put(request: httpx.Request) -> Any:
+        if request.method == 'PUT':
+            raise httpx.ReadTimeout('gone', request=request)  # nothing was applied
+        return legacy([site.device])
+
+    controller.routes[f'{API}/rest/device/{SWITCH_ID}'] = put
+    audit = tmp_path / 'w.jsonl'
+    with pytest.raises(ToolError) as exc:
+        await apply_port_plan(
+            plan_id,
+            Confirmer(Decision.ACCEPTED),
+            store=store,
+            client_factory=writer(controller),
+            audit_path=audit,
+        )
+    assert exc.value.error_code == 'CONTROLLER_UNREACHABLE'
+    assert store.load(plan_id).status is PlanStatus.FAILED
+    line = json.loads(audit.read_text().splitlines()[-1])
+    assert line['outcome'] == 'error' and line['rollback_plan_id']
+    assert line.get('put_response_lost') is None
