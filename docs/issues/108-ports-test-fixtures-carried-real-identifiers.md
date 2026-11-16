@@ -1,7 +1,7 @@
 ---
 title: "The ports test fixtures carried a real switch MAC, name and address in one local commit"
 date: 2026-11-15
-status: resolved (fixed in the next commit; the first commit is local and unpushed)
+status: resolved (history rewritten 2026-11-15 before any push)
 severity: medium
 components: [tests/ports]
 found_by: tests/test_docs_consistency.py privacy detectors, while wiring the ports package
@@ -38,3 +38,10 @@ Before the branch is pushed: squash or rewrite `0f7f7dc` so the identifiers neve
 remote (history rewriting needs the operator's say-so, so it was not done automatically), or
 accept that one local-only commit holds them. The checklist item to add: run the whole suite,
 not just the new package's tests, before the first commit of a new test tree.
+
+## Resolution (2026-11-15)
+
+The operator chose the rewrite. The fixture-fix commit was squashed into the first ports commit
+with `git rebase -i` (`fixup`), so no revision on the branch ever held the identifiers;
+verified with `git grep` over every commit since `d31f4a3`. The pre-rewrite tip is kept locally
+as `backup/pre-108-rewrite` until the operator deletes it.
