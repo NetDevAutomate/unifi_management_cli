@@ -8,14 +8,14 @@ closes issue 019's gap D3: there was no first-class profile listing over MCP.
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any, Literal, cast
 from unifi_mapper.analysis.vlan_diagnostics import is_trunk_profile
 from unifi_mapper.core.utils.client import UniFiClient
 from unifi_mapper.ports.naming import trunk_profile_name
+from unifi_mapper.ports.plan import NEW_PROFILE_PLACEHOLDER, NetworkRef, TrunkContent
 
 
-#: ``portconf_id`` a plan writes for a profile that does not exist until apply creates it.
-NEW_PROFILE_PLACEHOLDER = '__new_profile__'
+__all__ = ['NEW_PROFILE_PLACEHOLDER']
 
 #: Defaults for a profile this package creates. Taken from the operator-created trunk
 #: profiles on a live Network 10.x controller; only the VLAN keys and the name vary.
@@ -151,6 +151,36 @@ def summarise_profile(
         'ports_using': ports_using,
         'standard_name': standard,
     }
+
+
+def profile_content(
+    profile: dict[str, Any], networks_by_id: dict[str, dict[str, Any]]
+) -> TrunkContent:
+    """What an existing profile carries, for the confirmation: native, tagged, link mode."""
+    native = networks_by_id.get(str(profile.get('native_networkconf_id') or ''))
+    forward = str(profile.get('forward') or '')
+    mgmt = str(profile.get('tagged_vlan_mgmt') or '')
+    tagged: list[NetworkRef] | Literal['all']
+    if forward == 'all' and mgmt != 'block_all':
+        tagged = 'all'
+    elif mgmt == 'block_all':
+        tagged = []
+    else:
+        tagged = [
+            NetworkRef(
+                name=str(networks_by_id[nid].get('name', '')),
+                vlan=network_vlan(networks_by_id[nid]),
+            )
+            for nid in cast(list[str], profile.get('tagged_networkconf_ids') or [])
+            if nid in networks_by_id
+        ]
+    return TrunkContent(
+        native=NetworkRef(name=str(native.get('name', '')), vlan=network_vlan(native))
+        if native
+        else None,
+        tagged=tagged,
+        link=link_label(link_settings(profile)),
+    )
 
 
 def profile_usage(devices: list[dict[str, Any]]) -> dict[str, int]:

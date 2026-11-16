@@ -297,3 +297,64 @@ async def test_list_port_profiles_standard_name_carries_a_pinned_speed(
         profiles = await list_port_profiles()
     by_name = {p['name']: p for p in profiles}
     assert by_name['Trunk Mgmt + CCTV 1 Gbps']['standard_name'] == 'trunk-management-n255-t10-1000'
+
+
+# --- S3 (pre-live review 2026-11-16): the plan carries what a human can judge --------------
+
+
+async def test_a_plan_resolves_the_profile_ids_in_its_diff_to_names(
+    controller: FakeController, store: PortPlanStore, no_held: HeldPorts
+) -> None:
+    async with serving(controller):
+        result = await plan_port_change(
+            SWITCH_MAC,
+            1,
+            native_network='Home LAN',
+            tagged_networks=['255', '10'],
+            store=store,
+            held=no_held,
+        )
+    plan = store.load(result['plan_id'])
+    assert plan.profile_names == {
+        TRUNK_ALL: 'Trunk VLAN 1 Home 2.5 Gbps',
+        NEW_PROFILE_PLACEHOLDER: 'trunk-home-lan-n1-t10-255-2500',
+    }
+    assert plan.carries is not None
+    assert plan.carries.model_dump() == {
+        'native': {'name': 'Home LAN', 'vlan': 1},
+        'tagged': [{'name': 'CCTV', 'vlan': 10}, {'name': 'Management', 'vlan': 255}],
+        'link': 'keeps 2.5 Gbps pinned',
+    }
+    assert result['profile_names'] == plan.profile_names
+    assert result['carries'] == (
+        'native Home LAN (1); tagged CCTV (10), Management (255); keeps 2.5 Gbps pinned'
+    )
+    assert result['changes'] == [
+        {
+            'port_idx': 1,
+            'before': "profile 'Trunk VLAN 1 Home 2.5 Gbps'",
+            'after': '<new: trunk-home-lan-n1-t10-255-2500>',
+        }
+    ]
+
+
+async def test_a_plan_for_an_existing_profile_describes_what_that_profile_carries(
+    controller: FakeController, store: PortPlanStore, no_held: HeldPorts
+) -> None:
+    async with serving(controller):
+        result = await plan_port_change(
+            SWITCH_MAC, 4, profile_id=TRUNK_ALL, store=store, held=no_held
+        )
+    plan = store.load(result['plan_id'])
+    assert plan.profile_names == {
+        ACCESS_HOME: 'Access Port VLAN 1 Home Auto',
+        TRUNK_ALL: 'Trunk VLAN 1 Home 2.5 Gbps',
+    }
+    assert result['carries'] == 'native Home LAN (1); tagged all networks; keeps 2.5 Gbps pinned'
+    assert result['changes'] == [
+        {
+            'port_idx': 4,
+            'before': "profile 'Access Port VLAN 1 Home Auto'",
+            'after': "profile 'Trunk VLAN 1 Home 2.5 Gbps'",
+        }
+    ]

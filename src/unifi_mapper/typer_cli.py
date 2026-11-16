@@ -5041,6 +5041,8 @@ def _render_plan_summary(summary: dict[str, Any], *, title: str) -> None:
     if summary.get('creates_profile'):
         profile += ' (a new profile is created first)'
     table.add_row('Profile', escape(profile))
+    if summary.get('carries'):
+        table.add_row('Carries', escape(str(summary['carries'])))
     if summary.get('held'):
         table.add_row(
             '[red]HELD[/red]',
@@ -5052,17 +5054,17 @@ def _render_plan_summary(summary: dict[str, Any], *, title: str) -> None:
     for note in summary.get('notes') or []:
         table.add_row('Note', escape(str(note)))
     console.print(table)
+    from .ports.plan import describe_diff
+
     diff = summary.get('diff') or []
     if diff:
         changes = Table(title='Port overrides that change (every other port is kept)')
         changes.add_column('Port')
         changes.add_column('Before')
         changes.add_column('After')
-        for entry in diff:
+        for entry in describe_diff(diff, summary.get('profile_names') or {}):
             changes.add_row(
-                str(entry.get('port_idx')),
-                escape(json.dumps(entry.get('before', {}), sort_keys=True)),
-                escape(json.dumps(entry.get('after', {}), sort_keys=True)),
+                str(entry['port_idx']), escape(entry['before']), escape(entry['after'])
             )
         console.print(changes)
     rollback = summary.get('rollback')

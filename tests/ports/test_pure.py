@@ -300,3 +300,97 @@ def test_plan_dir_and_audit_path_follow_their_env_settings(
 
     monkeypatch.setenv(plan_mod.PLAN_DIR_ENV, '   ')
     assert PortPlanStore().directory == plan_mod.DEFAULT_PLAN_DIR  # blank means unset
+
+
+# --- S3 (pre-live review 2026-11-16): the diff a human reads names profiles, not ids -------
+
+
+NAMES = {
+    '65b000000000000000000004': 'Trunk VLAN 1 Home 2.5 Gbps',
+    '__new_profile__': 'trunk-home-lan-n1-t10-20-255-2500',
+}
+
+
+def test_describe_override_names_profiles_and_marks_a_new_one() -> None:
+    from unifi_mapper.ports.plan import describe_override
+
+    assert (
+        describe_override({'portconf_id': '65b000000000000000000004'}, NAMES)
+        == "profile 'Trunk VLAN 1 Home 2.5 Gbps'"
+    )
+    assert (
+        describe_override({'portconf_id': '__new_profile__'}, NAMES)
+        == '<new: trunk-home-lan-n1-t10-20-255-2500>'
+    )
+    # an id the plan did not resolve is still shown, labelled, never silently dropped
+    assert describe_override({'portconf_id': 'prof-x'}, NAMES) == 'profile prof-x'
+    # other override keys ride along; an empty side is the port-table default
+    assert (
+        describe_override({'portconf_id': 'prof-x', 'speed': 10000, 'name': 'Up'}, {})
+        == 'name="Up", profile prof-x, speed=10000'
+    )
+    assert describe_override({}, NAMES) == '(no override: the port table default)'
+
+
+def test_describe_diff_renders_every_changed_port() -> None:
+    from unifi_mapper.ports.plan import describe_diff
+
+    diff = [
+        {
+            'port_idx': 1,
+            'before': {'portconf_id': '65b000000000000000000004'},
+            'after': {'portconf_id': '__new_profile__'},
+        }
+    ]
+    assert describe_diff(diff, NAMES) == [
+        {
+            'port_idx': 1,
+            'before': "profile 'Trunk VLAN 1 Home 2.5 Gbps'",
+            'after': '<new: trunk-home-lan-n1-t10-20-255-2500>',
+        }
+    ]
+
+
+def test_trunk_content_describes_itself_for_the_human() -> None:
+    from unifi_mapper.ports.plan import NetworkRef, TrunkContent
+
+    content = TrunkContent(
+        native=NetworkRef(name='Home LAN', vlan=1),
+        tagged=[NetworkRef(name='CCTV', vlan=10), NetworkRef(name='Management', vlan=255)],
+        link='keeps 2.5 Gbps pinned',
+    )
+    assert (
+        content.describe()
+        == 'native Home LAN (1); tagged CCTV (10), Management (255); keeps 2.5 Gbps pinned'
+    )
+    assert (
+        TrunkContent(native=NetworkRef(name='IoT', vlan=20), tagged=[], link='autoneg').describe()
+        == 'native IoT (20); no tagged networks; autoneg'
+    )
+    assert (
+        TrunkContent(native=NetworkRef(name='Home LAN', vlan=1), tagged='all').describe()
+        == 'native Home LAN (1); tagged all networks; autoneg'
+    )
+
+
+def test_a_rollback_plan_keeps_the_profile_names_and_names_the_previous_profile() -> None:
+    before = [{'port_idx': 4, 'setting_preference': 'manual', 'portconf_id': 'prof-a'}]
+    after = merge_port_override(before, 4, {'portconf_id': 'prof-b'})
+    plan = PortChangePlan(
+        switch_mac='02:00:00:00:00:0a',
+        switch_id='dev',
+        switch_name='Desk',
+        port_idx=4,
+        before_overrides=before,
+        after_overrides=after,
+        baseline_fingerprint=fingerprint(before),
+        profile=ProfileSpec(existing_id='prof-b'),
+        profile_name='B',
+        profile_names={'prof-a': 'A', 'prof-b': 'B'},
+    )
+    rollback = plan.rollback_plan()
+    assert rollback.profile_names == {'prof-a': 'A', 'prof-b': 'B'}
+    assert rollback.profile_name == 'A'
+    assert rollback.describe_diff() == [
+        {'port_idx': 4, 'before': "profile 'B'", 'after': "profile 'A'"}
+    ]

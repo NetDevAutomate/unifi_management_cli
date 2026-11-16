@@ -606,8 +606,12 @@ manifest) with annotations `readOnlyHint: false`, `destructiveHint: true`,
 `idempotentHint: false`. It is still never reachable through `execute_tool`
 (`PLAN_BOUND_DIRECT_ONLY`): the confirmation is an MCP **elicitation** the server sends inside
 the tool's own call, so the human sees the switch, port, profile, whether a profile is created,
-the held flag, the whole-array diff and the rollback command, and answers a one-field form
-(`apply: true`). At start the server logs a WARNING that the tool is registered. The value table
+what that profile carries (native and tagged networks by name and VLAN, `keeps 2.5 Gbps
+pinned` or `autoneg`), the held flag, the whole-array diff with profile **names** in place of
+ids (`port 1: profile 'Trunk VLAN 1 Home 2.5 Gbps' -> <new: trunk-home-lan-n1-t10-20-255-2500>`;
+the plan stores the names at plan time, so apply needs no extra read) and the rollback
+command, and answers a one-field form (`apply: true`). The CLI's `ports plan`, `ports apply`
+and `ports plans show` print the same. At start the server logs a WARNING that the tool is registered. The value table
 is `UNIFI_MCP_ALLOW_ACTIVE_PROBES`'s: any value but `1` stops the server with exit 2.
 
 **The gates, in order.** Each refuses with a code and zero controller writes:
@@ -913,7 +917,7 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 
 | Tool | Family | Marks | Description |
 | --- | --- | --- | --- |
-| `apply_port_plan` | `controller` | mutating | Apply a plan from plan_port_change to the controller after the human confirms. Gates, in order, each refusing with zero writes: PLAN_NOT_FOUND, PLAN_ALREADY_USED, HELD_CONFIG_BLOCKED (a held port needs a plan made with allow_held), ELICITATION_UNAVAILABLE (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED, PLAN_STALE (the port overrides changed since the plan). Then, on a fresh client: the rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT rest/device, a re-read and a verify (VERIFY_FAILED); a PUT whose response is lost is re-read once and counts as applied only if the device matches the plan (put_response_lost: true). Returns the rollback plan id and the CLI command that applies it. Writes the controller. |
+| `apply_port_plan` | `controller` | mutating | Apply a plan from plan_port_change to the controller after the human confirms through elicitation; the message names the profiles before and after (never bare ids; `<new: name>` for one the apply creates) and what the target profile carries (native, tagged networks by name and VLAN, "keeps 2.5 Gbps pinned" or "autoneg"). Gates, in order, each refusing with zero writes: PLAN_NOT_FOUND, PLAN_ALREADY_USED, HELD_CONFIG_BLOCKED (a held port needs a plan made with allow_held), ELICITATION_UNAVAILABLE (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED, PLAN_STALE (the port overrides changed since the plan). Then, on a fresh client: the rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT rest/device, a re-read and a verify (VERIFY_FAILED); a PUT whose response is lost is re-read once and counts as applied only if the device matches the plan (put_response_lost: true). Returns the rollback plan id and the CLI command that applies it. Writes the controller. |
 | `list_port_profiles` | `controller` |  | Every port profile on the site (rest/portconf), summarised: id, name, forward mode, native network and VLAN, tagged VLANs ('all' for a forward-all trunk), speed, PoE mode, how many port overrides use it, and the name the naming standard would give it. The ids feed plan_port_change. Read-only. |
 | `plan_port_change` | `controller` | writes a local file | Plan moving one switch port to a port profile: an existing profile by id, or a trunk described by its native network and tagged networks (an existing profile with the standard name trunk-<native>-n<vid>-t<vids>[-<speed>] is reused, otherwise the plan carries the payload to create one). A created trunk keeps the link settings of the profile the port runs today: a pinned speed (autoneg false) is copied and becomes the name's -<speed> suffix, as is the PoE mode; the notes say "keeps 2.5 Gbps pinned" or "autoneg". Reads the controller, writes a plan file under ~/.local/state/unifi_management_cli/port-plans and changes nothing. Returns the plan id, the whole-array diff (only the target port changes), whether the port is held (UNIFI_HELD_PORTS) and the CLI command that applies it. Apply with apply_port_plan (when the server allows port writes) or `unifi-mapper ports apply --plan ID`. |
 

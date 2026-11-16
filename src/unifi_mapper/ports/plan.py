@@ -23,16 +23,21 @@ load.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from pydantic import BaseModel, Field, model_validator
-from typing import Any
+from typing import Any, Literal
 from unifi_mapper.ports.overrides import overrides_diff
 
+
+#: ``portconf_id`` a plan writes for a profile that does not exist until apply creates it.
+NEW_PROFILE_PLACEHOLDER = '__new_profile__'
 
 DEFAULT_PLAN_DIR = Path('~/.local/state/unifi_management_cli/port-plans').expanduser()
 #: Overrides the plan directory (a path; ``~`` expanded). Read when a store is built, not at
@@ -71,6 +76,79 @@ class ProfileSpec(BaseModel):
         return self.create is not None
 
 
+class NetworkRef(BaseModel):
+    """A network as the human knows it: its name and VLAN id."""
+
+    name: str
+    vlan: int
+
+    def describe(self) -> str:
+        """``'Home LAN (1)'``."""
+        return f'{self.name} ({self.vlan})'
+
+
+class TrunkContent(BaseModel):
+    """What the target profile carries, for the human: native, tagged networks, link mode.
+
+    Resolved at plan time (the planner has the networks and profiles in hand) so the
+    confirmation needs no extra read. ``tagged`` is ``'all'`` for a forward-all profile.
+    """
+
+    native: NetworkRef | None = None
+    tagged: list[NetworkRef] | Literal['all'] = Field(default_factory=list)
+    link: str = Field(default='autoneg', description="'autoneg' or 'keeps <speed> pinned'")
+
+    def describe(self) -> str:
+        """``'native Home LAN (1); tagged CCTV (10), Management (255); keeps 2.5 Gbps pinned'``."""
+        native = f'native {self.native.describe()}' if self.native else 'native unknown'
+        if self.tagged == 'all':
+            tagged = 'tagged all networks'
+        elif self.tagged:
+            tagged = 'tagged ' + ', '.join(
+                n.describe() for n in sorted(self.tagged, key=lambda n: n.vlan)
+            )
+        else:
+            tagged = 'no tagged networks'
+        return f'{native}; {tagged}; {self.link}'
+
+
+def describe_override(entry: Mapping[str, Any], profile_names: Mapping[str, str]) -> str:
+    """One side of a diff entry as a human reads it.
+
+    ``portconf_id`` becomes ``profile 'Name'`` (``<new: name>`` for the placeholder, ``profile
+    <id>`` for an id the plan did not resolve); every other key is ``key=value``; an empty side
+    is the port-table default.
+    """
+    if not entry:
+        return '(no override: the port table default)'
+    parts: list[str] = []
+    for key in sorted(entry):
+        value = entry[key]
+        if key != 'portconf_id':
+            parts.append(f'{key}={json.dumps(value)}')
+        elif value == NEW_PROFILE_PLACEHOLDER:
+            parts.append(f'<new: {profile_names.get(value, "profile")}>')
+        elif value in profile_names:
+            parts.append(f'profile {profile_names[value]!r}')
+        else:
+            parts.append(f'profile {value}')
+    return ', '.join(parts)
+
+
+def describe_diff(
+    diff: list[dict[str, Any]], profile_names: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """``diff`` (from :func:`overrides_diff`) with each side rendered by :func:`describe_override`."""
+    return [
+        {
+            'port_idx': entry.get('port_idx'),
+            'before': describe_override(entry.get('before') or {}, profile_names),
+            'after': describe_override(entry.get('after') or {}, profile_names),
+        }
+        for entry in diff
+    ]
+
+
 def _new_id() -> str:
     return f'port-{datetime.now(UTC).strftime("%Y%m%dT%H%M%S")}-{secrets.token_hex(2)}'
 
@@ -90,6 +168,13 @@ class PortChangePlan(BaseModel):
     baseline_fingerprint: str = Field(description='fingerprint(before_overrides) at plan time')
     profile: ProfileSpec
     profile_name: str = ''
+    profile_names: dict[str, str] = Field(
+        default_factory=dict,
+        description='portconf_id -> profile name for every id in the diff, resolved at plan time',
+    )
+    carries: TrunkContent | None = Field(
+        default=None, description='what the target profile carries, for the confirmation'
+    )
     held: bool = False
     allow_held: bool = False
     rollback_of: str | None = None
@@ -98,6 +183,10 @@ class PortChangePlan(BaseModel):
     def diff(self) -> list[dict[str, Any]]:
         """Per-port ``{port_idx, before, after}`` for every override entry that changes."""
         return overrides_diff(self.before_overrides, self.after_overrides)
+
+    def describe_diff(self) -> list[dict[str, Any]]:
+        """:meth:`diff` with both sides rendered for a human (profile names, not ids)."""
+        return describe_diff(self.diff(), self.profile_names)
 
     def cli_apply_command(self) -> str:
         """The terminal command that applies this plan (the fallback and recovery path)."""
@@ -124,7 +213,8 @@ class PortChangePlan(BaseModel):
             after_overrides=self.before_overrides,
             baseline_fingerprint=fingerprint(self.after_overrides),
             profile=ProfileSpec(existing_id=previous_id or 'inherit'),
-            profile_name='(previous)',
+            profile_name=self.profile_names.get(str(previous_id), '(previous)'),
+            profile_names=dict(self.profile_names),
             held=self.held,
             allow_held=self.allow_held,
             rollback_of=self.id,

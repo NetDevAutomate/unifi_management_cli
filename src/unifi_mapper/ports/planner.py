@@ -16,15 +16,22 @@ from unifi_mapper.core.utils.errors import ErrorCodes, ToolError
 from unifi_mapper.core.utils.overrides import normalise_mac
 from unifi_mapper.ports.held import HeldPorts
 from unifi_mapper.ports.naming import canonical_vlan_name, trunk_profile_name
-from unifi_mapper.ports.overrides import fingerprint, merge_port_override
-from unifi_mapper.ports.plan import PortChangePlan, PortPlanStore, ProfileSpec
-from unifi_mapper.ports.profiles import (
+from unifi_mapper.ports.overrides import fingerprint, merge_port_override, overrides_diff
+from unifi_mapper.ports.plan import (
     NEW_PROFILE_PLACEHOLDER,
+    NetworkRef,
+    PortChangePlan,
+    PortPlanStore,
+    ProfileSpec,
+    TrunkContent,
+)
+from unifi_mapper.ports.profiles import (
     find_profile,
     link_label,
     link_settings,
     network_vlan,
     pinned_speed,
+    profile_content,
     trunk_profile_payload,
 )
 
@@ -161,8 +168,9 @@ async def plan_port_change(
 
     Returns:
         A summary dict: ``plan_id``, ``path``, the switch and port, ``profile_name``,
-        ``creates_profile``, ``held``, ``noop``, ``diff`` (changed ports only),
-        ``rollback_profile_id`` and ``cli_apply``.
+        ``creates_profile``, ``carries`` (what the profile carries, as text), ``held``,
+        ``noop``, ``diff`` (changed ports only), ``changes`` (the diff with profile names in
+        place of ids), ``profile_names``, ``rollback_profile_id`` and ``cli_apply``.
     """
     if profile_id is None and not (native_network and tagged_networks is not None):
         raise ToolError(
@@ -186,7 +194,9 @@ async def plan_port_change(
             PORT_NOT_FOUND,
         )
 
+    networks_by_id = {str(n['_id']): n for n in networks if n.get('_id')}
     notes: list[str] = []
+    carries: TrunkContent
     if profile_id is not None:
         profile = find_profile(profiles, profile_id=profile_id)
         if profile is None:
@@ -198,6 +208,7 @@ async def plan_port_change(
         spec = ProfileSpec(existing_id=profile_id)
         profile_name = str(profile.get('name', ''))
         target_id = profile_id
+        carries = profile_content(profile, networks_by_id)
     else:
         assert native_network is not None and tagged_networks is not None
         native = resolve_network(networks, native_network)
@@ -214,26 +225,28 @@ async def plan_port_change(
             [(str(t.get('name', '')), network_vlan(t)) for t in tagged],
             speed=pinned_speed(running),
         )
-        carries = ', '.join(
-            f'{t.get("name", "")} ({network_vlan(t)})' for t in sorted(tagged, key=network_vlan)
-        )
         existing = find_profile(profiles, name=profile_name)
         if existing is not None:
             spec = ProfileSpec(existing_id=str(existing['_id']))
             target_id = str(existing['_id'])
-            notes.append(
-                f'reusing existing profile {profile_name!r} ({link_label(link_settings(existing))})'
-            )
+            carries = profile_content(existing, networks_by_id)
+            notes.append(f'reusing existing profile {profile_name!r} ({carries.link})')
         else:
+            carries = TrunkContent(
+                native=NetworkRef(name=str(native.get('name', '')), vlan=network_vlan(native)),
+                tagged=[
+                    NetworkRef(name=str(t.get('name', '')), vlan=network_vlan(t))
+                    for t in sorted(tagged, key=network_vlan)
+                ],
+                link=link_label(link),
+            )
             payload = trunk_profile_payload(
                 profile_name, str(native['_id']), [str(t['_id']) for t in tagged], link=link
             )
             spec = ProfileSpec(create=payload)
             target_id = NEW_PROFILE_PLACEHOLDER
             notes.append(
-                f'profile {profile_name!r} will be created at apply time: native '
-                f'{native.get("name", "")} ({network_vlan(native)}), tagged '
-                f'{carries or "none"}; {link_label(link)}'
+                f'profile {profile_name!r} will be created at apply time: {carries.describe()}'
             )
 
     before = cast(list[dict[str, Any]], device.get('port_overrides') or [])
@@ -246,6 +259,22 @@ async def plan_port_change(
             f'port {port} on {name} is held (UNIFI_HELD_PORTS); apply needs allow_held=true'
         )
 
+    # Every profile id the diff shows, resolved now so the confirmation (MCP elicitation or
+    # the terminal prompt) can name profiles without another read.
+    diff_ids = {
+        str(side.get('portconf_id'))
+        for entry in overrides_diff(before, after)
+        for side in (entry['before'], entry['after'])
+        if side.get('portconf_id')
+    }
+    profile_names = {
+        pid: str(found.get('name', ''))
+        for pid in diff_ids
+        if (found := find_profile(profiles, profile_id=pid)) is not None
+    }
+    if target_id == NEW_PROFILE_PLACEHOLDER:
+        profile_names[NEW_PROFILE_PLACEHOLDER] = profile_name
+
     plan = PortChangePlan(
         switch_mac=mac,
         switch_id=str(device.get('_id', '')),
@@ -256,6 +285,8 @@ async def plan_port_change(
         baseline_fingerprint=fingerprint(before),
         profile=spec,
         profile_name=profile_name,
+        profile_names=profile_names,
+        carries=carries,
         held=is_held,
         allow_held=allow_held,
         notes=notes,
@@ -270,10 +301,13 @@ async def plan_port_change(
         'port': port,
         'profile_name': profile_name,
         'creates_profile': spec.creates,
+        'carries': carries.describe(),
         'held': is_held,
         'allow_held': allow_held,
         'noop': not diff,
         'diff': diff,
+        'changes': plan.describe_diff(),
+        'profile_names': profile_names,
         'rollback_profile_id': before_entry.get('portconf_id'),
         'notes': notes,
         'cli_apply': plan.cli_apply_command(),

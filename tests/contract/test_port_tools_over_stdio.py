@@ -210,6 +210,17 @@ async def test_plan_port_change_by_vlan_ids_survives_the_vpn_networks(tmp_path: 
     assert change['port_idx'] == 1
     assert change['before'] == {'portconf_id': TRUNK_25}
     assert change['after'] == {'portconf_id': '__new_profile__'}
+    assert plan['profile_names'] == {
+        TRUNK_25: 'Trunk VLAN 1 Home 2.5 Gbps',
+        '__new_profile__': 'trunk-home-lan-n1-t10-20-255-2500',
+    }
+    assert plan['changes'] == [
+        {
+            'port_idx': 1,
+            'before': "profile 'Trunk VLAN 1 Home 2.5 Gbps'",
+            'after': '<new: trunk-home-lan-n1-t10-20-255-2500>',
+        }
+    ]
     assert plan['rollback_profile_id'] == TRUNK_25
     assert Path(plan['path']).parent == h.plan_dir
     assert (h.plan_dir / f'{plan["plan_id"]}.json').is_file()
@@ -280,6 +291,13 @@ async def test_accepting_writes_one_post_and_one_put_and_returns_the_rollback(
     assert f'Apply port plan {plan["plan_id"]}' in message
     assert 'a new profile is created first' in message
     assert 'keeps 2.5 Gbps pinned' in message
+    # S3: the human reads names and VLANs, not ids or the placeholder.
+    assert (
+        "port 1: profile 'Trunk VLAN 1 Home 2.5 Gbps' -> <new: trunk-home-lan-n1-t10-20-255-2500>"
+        in message
+    )
+    assert 'Carries: native Home LAN (1); tagged CCTV (10), IoT (20), Management (255)' in message
+    assert TRUNK_25 not in message and '__new_profile__' not in message
     assert 'Rollback afterwards' in message
     # The rollback plan is in the shared store, usable from the CLI.
     assert (h.plan_dir / f'{applied["rollback_plan_id"]}.json').is_file()

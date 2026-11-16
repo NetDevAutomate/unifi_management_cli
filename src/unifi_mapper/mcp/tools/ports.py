@@ -13,7 +13,6 @@ anything is written. The write itself runs on a fresh client built from explicit
 
 from __future__ import annotations
 
-import json
 from mcp.server.fastmcp import Context
 from mcp.shared.exceptions import McpError
 from pydantic import BaseModel, Field
@@ -22,7 +21,7 @@ from unifi_mapper.ports import apply as _apply
 from unifi_mapper.ports import planner as _planner
 from unifi_mapper.ports import profiles as _profiles
 from unifi_mapper.ports.apply import Decision
-from unifi_mapper.ports.plan import PortChangePlan
+from unifi_mapper.ports.plan import PortChangePlan, describe_diff
 
 
 class Confirm(BaseModel):
@@ -56,8 +55,9 @@ async def plan_port_change(
 
     Returns:
         The plan summary: ``plan_id``, ``path``, the switch and port, ``profile_name``,
-        ``creates_profile``, ``held``, ``noop``, ``diff``, ``rollback_profile_id``, ``notes``
-        and ``cli_apply``.
+        ``creates_profile``, ``carries`` (native, tagged networks and link mode as text),
+        ``held``, ``noop``, ``diff``, ``changes`` (the diff with profile names in place of
+        ids), ``profile_names``, ``rollback_profile_id``, ``notes`` and ``cli_apply``.
     """
     return await _planner.plan_port_change(
         switch,
@@ -76,8 +76,10 @@ def render_confirmation(summary: dict[str, Any]) -> str:
         summary: :func:`unifi_mapper.ports.apply.confirmation_summary` of the plan.
 
     Returns:
-        Plain text: switch, port, profile, whether a profile is created, the held flag, the
-        whole-array diff and the rollback command.
+        Plain text: switch, port, profile, whether a profile is created, what the profile
+        carries (native, tagged networks by name and VLAN, link mode), the held flag, the
+        whole-array diff with profile names in place of ids (``<new: name>`` for a profile
+        the apply creates) and the rollback command.
     """
     lines = [
         f'Apply port plan {summary["plan_id"]} to the UniFi controller?',
@@ -86,18 +88,19 @@ def render_confirmation(summary: dict[str, Any]) -> str:
         f'Profile: {summary["profile"]}'
         + (' (a new profile is created first)' if summary['creates_profile'] else ''),
     ]
+    if summary.get('carries'):
+        lines.append(f'Carries: {summary["carries"]}')
     if summary['held']:
         lines.append(
             f'HELD: port {summary["port"]} is listed in UNIFI_HELD_PORTS; the plan was made '
             'with allow_held=true'
         )
-    diff = summary['diff']
+    changes = describe_diff(summary['diff'], summary.get('profile_names') or {})
     lines.append('Port overrides that change (every other port is kept field-identical):')
-    if diff:
+    if changes:
         lines.extend(
-            f'  port {entry["port_idx"]}: {json.dumps(entry["before"], sort_keys=True)} -> '
-            f'{json.dumps(entry["after"], sort_keys=True)}'
-            for entry in diff
+            f'  port {entry["port_idx"]}: {entry["before"]} -> {entry["after"]}'
+            for entry in changes
         )
     else:
         lines.append('  none (the plan is a no-op)')

@@ -389,11 +389,49 @@ def test_the_message_shows_everything_the_council_required() -> None:
     assert 'Port: 4' in text
     assert 'Profile: Trunk VLAN 1 Home 2.5 Gbps' in text and 'new profile' not in text
     assert 'HELD: port 4 is listed in UNIFI_HELD_PORTS' in text
-    assert (
-        f'port 4: {{"portconf_id": "{ACCESS_HOME}"}} -> {{"portconf_id": "{TRUNK_ALL}"}}' in text
-    )
+    # a plan without resolved names still shows the ids, labelled
+    assert f'port 4: profile {ACCESS_HOME} -> profile {TRUNK_ALL}' in text
     assert 'Note: reusing existing profile' in text
     assert 'Rollback afterwards: unifi-mapper ports apply --plan <rollback plan id>' in text
+
+
+HEX24 = re.compile(r'\b[0-9a-f]{24}\b')
+
+
+def test_the_message_names_the_profiles_and_what_the_new_one_carries() -> None:
+    """S3 (pre-live review 2026-11-16): the human judges names and VLANs, not 24-hex ids."""
+    from unifi_mapper.ports.plan import NetworkRef, ProfileSpec, TrunkContent
+
+    old_id, new_name = '65b000000000000000000004', 'trunk-home-lan-n1-t10-20-255-2500'
+    before = [{'port_idx': 1, 'setting_preference': 'manual', 'portconf_id': old_id}]
+    after = merge_port_override(before, 1, {'portconf_id': '__new_profile__'})
+    plan = _plan(
+        port_idx=1,
+        before_overrides=before,
+        after_overrides=after,
+        profile=ProfileSpec(create={'name': new_name}),
+        profile_name=new_name,
+        profile_names={old_id: 'Trunk VLAN 1 Home 2.5 Gbps', '__new_profile__': new_name},
+        carries=TrunkContent(
+            native=NetworkRef(name='Home LAN', vlan=1),
+            tagged=[
+                NetworkRef(name='CCTV', vlan=10),
+                NetworkRef(name='IoT', vlan=20),
+                NetworkRef(name='Management', vlan=255),
+            ],
+            link='keeps 2.5 Gbps pinned',
+        ),
+        notes=[],
+    )
+    text = mcp_ports.render_confirmation(apply_mod.confirmation_summary(plan))
+    assert f'Profile: {new_name} (a new profile is created first)' in text
+    assert (
+        'Carries: native Home LAN (1); tagged CCTV (10), IoT (20), Management (255); '
+        'keeps 2.5 Gbps pinned' in text
+    )
+    assert f"port 1: profile 'Trunk VLAN 1 Home 2.5 Gbps' -> <new: {new_name}>" in text
+    assert '__new_profile__' not in text
+    assert HEX24.findall(text) == []
 
 
 def test_the_message_marks_a_created_profile_and_a_noop() -> None:

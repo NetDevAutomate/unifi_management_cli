@@ -76,7 +76,10 @@ tools:
     plan_bound: true
     idempotent: false
     description: >-
-      Apply a plan from plan_port_change to the controller after the human confirms. Gates,
+      Apply a plan from plan_port_change to the controller after the human confirms through
+      elicitation; the message names the profiles before and after (never bare ids;
+      `<new: name>` for one the apply creates) and what the target profile carries (native,
+      tagged networks by name and VLAN, "keeps 2.5 Gbps pinned" or "autoneg"). Gates,
       in order, each refusing with zero writes: PLAN_NOT_FOUND, PLAN_ALREADY_USED,
       HELD_CONFIG_BLOCKED (a held port needs a plan made with allow_held), ELICITATION_UNAVAILABLE
       (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED,

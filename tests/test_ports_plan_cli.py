@@ -428,3 +428,39 @@ def test_apply_reports_a_noop_plan_without_claiming_a_write(
     assert result.exit_code == 0, result.output
     assert 'Nothing to do' in result.stdout and 'not written' in result.stdout
     assert 'Applied plan' not in result.stdout
+
+
+# --- S3 (pre-live review 2026-11-16): the terminal summary names profiles, not ids ----------
+
+
+def test_plans_show_names_the_profiles_and_what_the_new_one_carries(
+    no_config: None, store: PortPlanStore
+) -> None:
+    import re
+    from unifi_mapper.ports.plan import NetworkRef, TrunkContent
+
+    old_id, new_name = '65b000000000000000000004', 'trunk-home-lan-n1-t10-20-255-2500'
+    before = [{'port_idx': 1, 'setting_preference': 'manual', 'portconf_id': old_id}]
+    after = merge_port_override(before, 1, {'portconf_id': '__new_profile__'})
+    plan = _plan(
+        port_idx=1,
+        before_overrides=before,
+        after_overrides=after,
+        profile=ProfileSpec(create={'name': new_name}),
+        profile_name=new_name,
+        profile_names={old_id: 'Trunk VLAN 1 Home 2.5 Gbps', '__new_profile__': new_name},
+        carries=TrunkContent(
+            native=NetworkRef(name='Home LAN', vlan=1),
+            tagged=[NetworkRef(name='CCTV', vlan=10), NetworkRef(name='Management', vlan=255)],
+            link='keeps 2.5 Gbps pinned',
+        ),
+    )
+    store.save(plan)
+    result = runner.invoke(app, ['ports', 'plans', 'show', plan.id])
+    assert result.exit_code == 0, result.output
+    text = result.stdout
+    assert "profile 'Trunk VLAN 1 Home 2.5 Gbps'" in text
+    assert f'<new: {new_name}>' in text
+    assert 'native Home LAN (1); tagged CCTV (10), Management (255); keeps 2.5 Gbps pinned' in text
+    assert '__new_profile__' not in text
+    assert re.findall(r'\b[0-9a-f]{24}\b', text) == []

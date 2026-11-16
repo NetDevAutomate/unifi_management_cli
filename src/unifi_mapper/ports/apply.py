@@ -51,8 +51,12 @@ from unifi_mapper.core.utils.auth import get_credentials
 from unifi_mapper.core.utils.client import UniFiClient
 from unifi_mapper.core.utils.errors import ErrorCodes, ToolError
 from unifi_mapper.ports.overrides import fingerprint
-from unifi_mapper.ports.plan import PlanStatus, PortChangePlan, PortPlanStore
-from unifi_mapper.ports.profiles import NEW_PROFILE_PLACEHOLDER
+from unifi_mapper.ports.plan import (
+    NEW_PROFILE_PLACEHOLDER,
+    PlanStatus,
+    PortChangePlan,
+    PortPlanStore,
+)
 
 
 PLAN_NOT_FOUND = 'PLAN_NOT_FOUND'
@@ -108,8 +112,11 @@ def confirmation_summary(plan: PortChangePlan) -> dict[str, Any]:
         'port': plan.port_idx,
         'profile': plan.profile_name,
         'creates_profile': plan.profile.creates,
+        'carries': plan.carries.describe() if plan.carries else None,
         'held': plan.held,
         'diff': plan.diff(),
+        'changes': plan.describe_diff(),
+        'profile_names': plan.profile_names,
         'rollback': plan.cli_apply_command().replace(plan.id, '<rollback plan id>'),
         'notes': plan.notes,
     }

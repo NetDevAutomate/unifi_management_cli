@@ -42,6 +42,18 @@ The current release is 0.4.0; only the latest release is supported.
   elicitation message and the CLI summary) say which networks the new profile carries and
   `keeps 2.5 Gbps pinned` or `autoneg`. The first creator's PoE mode wins for a reused name.
   `trunk-port`'s `naming.py` mirrors this algorithm and needs the same suffix rule.
+- The confirmation a human reads before a port write names profiles, not ids (pre-live
+  review 2026-11-16, S3). The plan now stores `profile_names` (every `portconf_id` in its
+  diff resolved to a name at plan time) and `carries` (the target profile's native network,
+  tagged networks by name and VLAN, and `keeps 2.5 Gbps pinned` or `autoneg`), so the
+  elicitation message, the CLI's `ports plan`/`ports apply`/`ports plans show` tables and the
+  `plan_port_change` result (`changes`, `carries`, `profile_names`) read `port 1: profile
+  'Trunk VLAN 1 Home 2.5 Gbps' -> <new: trunk-home-lan-n1-t10-20-255-2500>` and `Carries:
+  native Home LAN (1); tagged CCTV (10), IoT (20), Management (255); keeps 2.5 Gbps pinned`
+  instead of two 24-hex ids and `__new_profile__`. An id the plan could not resolve is still
+  shown, labelled `profile <id>`. A rollback plan inherits the names and is titled with the
+  profile it restores. `NEW_PROFILE_PLACEHOLDER` now lives in `ports.plan` (re-exported from
+  `ports.profiles`).
 - Both controller clients build their base URL from one `Credentials.scheme` (issue 110):
   `from_env` keeps the `UNIFI_URL` scheme (`https` for a bare `UNIFI_HOST`), and the default
   port follows it (`http://x` is `http://x:80`). The sync port-diagnostics client's own rule
