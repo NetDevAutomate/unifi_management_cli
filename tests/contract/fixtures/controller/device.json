@@ -16,6 +16,7 @@
       }
     ],
     "mac": "02:00:00:00:00:0a",
+    "mgmt_network_id": "65a000000000000000000002",
     "model": "USWED35",
     "name": "Desk Switch 5-port",
     "port_overrides": [
@@ -299,6 +300,158 @@
       "uplink_remote_port": 7
     },
     "uptime": 864000,
+    "version": "7.1.26.15881"
+  },
+  {
+    "_id": "650000000000000000000d02",
+    "adopted": true,
+    "cfgversion": "feedfacefeedface",
+    "ip": "192.0.2.11",
+    "last_seen": 1763251200,
+    "lldp_table": [
+      {
+        "chassis_id": "02:00:00:00:00:01",
+        "is_wired": true,
+        "local_port_idx": 1,
+        "local_port_name": "Port 1",
+        "port_id": "Port 8",
+        "port_idx": 1
+      }
+    ],
+    "mac": "02:00:00:00:00:0d",
+    "mgmt_network_id": "65a000000000000000000002",
+    "model": "USL8LP",
+    "name": "Lab Switch 4-port",
+    "port_overrides": [
+      {
+        "name": "Printer",
+        "native_networkconf_id": "65a000000000000000000001",
+        "port_idx": 3,
+        "portconf_id": "65b000000000000000000010",
+        "setting_preference": "manual"
+      },
+      {
+        "name": "Camera",
+        "port_idx": 4,
+        "portconf_id": "65b00000000000000000000f",
+        "setting_preference": "manual"
+      }
+    ],
+    "port_table": [
+      {
+        "aggregated_by": false,
+        "autoneg": true,
+        "enable": true,
+        "forward": "all",
+        "full_duplex": true,
+        "is_uplink": true,
+        "last_connection": {
+          "connected": true,
+          "last_seen": 1763251200,
+          "mac": "02:00:00:00:00:01"
+        },
+        "masked": false,
+        "media": "GE",
+        "name": "Port 1",
+        "op_mode": "switch",
+        "poe_enable": false,
+        "poe_mode": "auto",
+        "port_idx": 1,
+        "port_poe": true,
+        "portconf_id": "65b000000000000000000001",
+        "speed": 1000,
+        "stp_state": "forwarding",
+        "up": true
+      },
+      {
+        "aggregated_by": false,
+        "autoneg": true,
+        "enable": true,
+        "forward": "all",
+        "full_duplex": true,
+        "is_uplink": false,
+        "last_connection": {
+          "connected": true,
+          "last_seen": 1763251200,
+          "mac": "02:00:00:00:00:0e"
+        },
+        "masked": false,
+        "media": "GE",
+        "name": "Port 2",
+        "op_mode": "switch",
+        "poe_enable": false,
+        "poe_mode": "auto",
+        "port_idx": 2,
+        "port_poe": true,
+        "portconf_id": "65b000000000000000000001",
+        "speed": 1000,
+        "stp_state": "forwarding",
+        "up": true
+      },
+      {
+        "aggregated_by": false,
+        "autoneg": true,
+        "enable": true,
+        "forward": "native",
+        "full_duplex": true,
+        "is_uplink": false,
+        "last_connection": {
+          "connected": true,
+          "last_seen": 1763251200,
+          "mac": "02:00:00:00:01:01"
+        },
+        "masked": false,
+        "media": "GE",
+        "name": "Printer",
+        "op_mode": "switch",
+        "poe_enable": false,
+        "poe_mode": "auto",
+        "port_idx": 3,
+        "port_poe": true,
+        "portconf_id": "65b000000000000000000010",
+        "speed": 100,
+        "stp_state": "forwarding",
+        "up": true
+      },
+      {
+        "aggregated_by": false,
+        "autoneg": true,
+        "enable": true,
+        "forward": "native",
+        "full_duplex": true,
+        "is_uplink": false,
+        "last_connection": {
+          "connected": true,
+          "last_seen": 1763251200,
+          "mac": "02:00:00:00:00:0f"
+        },
+        "masked": false,
+        "media": "GE",
+        "name": "Camera",
+        "op_mode": "switch",
+        "poe_enable": false,
+        "poe_mode": "auto",
+        "port_idx": 4,
+        "port_poe": true,
+        "portconf_id": "65b00000000000000000000f",
+        "speed": 1000,
+        "stp_state": "forwarding",
+        "up": true
+      }
+    ],
+    "site_id": "65c000000000000000000001",
+    "state": 1,
+    "type": "usw",
+    "uplink": {
+      "full_duplex": true,
+      "port_idx": 1,
+      "speed": 1000,
+      "type": "wire",
+      "up": true,
+      "uplink_mac": "02:00:00:00:00:01",
+      "uplink_remote_port": 8
+    },
+    "uptime": 86400,
     "version": "7.1.26.15881"
   }
 ]

@@ -1,0 +1,39 @@
+[
+  {
+    "_id": "660000000000000000000001",
+    "action": "ALLOW",
+    "destination": {
+      "matching_target": "ANY",
+      "zone_id": "661000000000000000000002"
+    },
+    "enabled": true,
+    "index": 10000,
+    "ip_version": "BOTH",
+    "name": "Home to IoT",
+    "protocol": "all",
+    "source": {
+      "matching_target": "NETWORK",
+      "network_ids": [
+        "65a000000000000000000001"
+      ],
+      "zone_id": "661000000000000000000001"
+    }
+  },
+  {
+    "_id": "660000000000000000000002",
+    "action": "BLOCK",
+    "destination": {
+      "matching_target": "ANY",
+      "zone_id": "661000000000000000000001"
+    },
+    "enabled": true,
+    "index": 10001,
+    "ip_version": "BOTH",
+    "name": "Block IoT to Internal",
+    "protocol": "all",
+    "source": {
+      "matching_target": "ANY",
+      "zone_id": "661000000000000000000002"
+    }
+  }
+]

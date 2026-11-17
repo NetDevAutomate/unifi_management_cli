@@ -1,0 +1,55 @@
+[
+  {
+    "_id": "65f000000000000000000001",
+    "fixed_ip": "192.0.2.20",
+    "hostname": "printer",
+    "mac": "02:00:00:00:01:01",
+    "name": "printer",
+    "network_id": "65a000000000000000000001",
+    "oui": "Generic",
+    "site_id": "65c000000000000000000001",
+    "use_fixedip": true
+  },
+  {
+    "_id": "65f000000000000000000002",
+    "fixed_ip": "192.0.2.21",
+    "hostname": "nas",
+    "mac": "02:00:00:00:01:02",
+    "name": "nas",
+    "network_id": "65a000000000000000000001",
+    "oui": "Generic",
+    "site_id": "65c000000000000000000001",
+    "use_fixedip": true
+  },
+  {
+    "_id": "65f000000000000000000003",
+    "fixed_ip": "192.0.2.22",
+    "hostname": "hub",
+    "mac": "02:00:00:00:01:03",
+    "name": "hub",
+    "network_id": "65a000000000000000000001",
+    "oui": "Generic",
+    "site_id": "65c000000000000000000001",
+    "use_fixedip": true
+  },
+  {
+    "_id": "65f000000000000000000004",
+    "fixed_ip": "192.0.2.80",
+    "hostname": "sensor",
+    "mac": "02:00:00:00:01:04",
+    "name": "sensor",
+    "network_id": "65a000000000000000000004",
+    "oui": "Generic",
+    "site_id": "65c000000000000000000001",
+    "use_fixedip": true
+  },
+  {
+    "_id": "65f000000000000000000005",
+    "hostname": "phone",
+    "mac": "02:00:00:00:01:05",
+    "name": "phone",
+    "oui": "Generic",
+    "site_id": "65c000000000000000000001",
+    "use_fixedip": false
+  }
+]

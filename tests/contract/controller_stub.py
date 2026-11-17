@@ -15,6 +15,16 @@ between plan and apply (``mutate_port``, ``PLAN_STALE``), the PUT fails after th
 succeeded (``fail_put``, an orphan profile), and the PUT returns 200 without applying
 (``put_does_not_apply``, ``VERIFY_FAILED``).
 
+For the site-wide migration (``unifi-mapper migrate home-vlan``, issue 111) the stub also serves
+and writes ``rest/networkconf``, ``rest/portconf``, ``rest/wlanconf``, ``rest/setting`` and
+``rest/user``, the v2 ``firewall-policies`` and ``firewall/zone`` reads and ``stat/sysinfo``.
+A PUT merges its body into the object, as the Network application does. The network rules
+that decide the migration's order are enforced as the real controller enforces them: a
+network whose subnet overlaps another's (``api.err.IpSubnetOverlap``), a duplicate network
+name (``api.err.NetworkNameExists``) or a duplicate VLAN id (``api.err.VlanUsed``) is refused
+with a 400, so is a DHCP range outside the network's subnet, a VLAN id on the built-in
+default network, and deleting a network or profile that is still in use or undeletable.
+
 The certificate is self-signed and generated per stub (``cryptography`` is already a
 dependency through ``asyncssh``); clients run with verification off, as they do against a
 console's own certificate.
@@ -38,9 +48,20 @@ from typing import Any
 
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'controller'
-FIXTURE_FILES = ('device.json', 'networkconf.json', 'portconf.json', 'sta.json')
+FIXTURE_FILES = (
+    'device.json',
+    'firewall_policies.json',
+    'firewall_zones.json',
+    'networkconf.json',
+    'portconf.json',
+    'setting.json',
+    'sta.json',
+    'user.json',
+    'wlanconf.json',
+)
 SITE = 'default'
 API = f'/proxy/network/api/s/{SITE}'
+V2 = f'/proxy/network/v2/api/site/{SITE}'
 LOGIN_PATHS = frozenset({'/api/system', f'{API}/self', '/api/auth/login', '/api/login'})
 TOKEN = 'contract-stub-token-not-a-secret'  # pragma: allowlist secret
 USERNAME = 'stub-admin'
@@ -51,6 +72,11 @@ SWITCH_ID = '650000000000000000000d01'
 CLIENT_MAC = '02:00:00:00:00:0b'
 UPLINK_PORT = 5
 _DEVICE_ID = re.compile(rf'^{re.escape(API)}/(stat|rest)/device/([0-9a-f]{{24}})$')
+_OBJECT = re.compile(
+    rf'^{re.escape(API)}/rest/(networkconf|portconf|wlanconf|user)(?:/([0-9a-f]{{24}}))?$'
+)
+_SETTING = re.compile(rf'^{re.escape(API)}/rest/setting/([a-z_]+)/([0-9a-f]{{24}})$')
+CONTROLLER_VERSION = '9.5.21'
 
 
 def legacy(data: Any) -> dict[str, Any]:
@@ -63,7 +89,7 @@ def _error(msg: str) -> dict[str, Any]:
 
 
 def load_fixtures(directory: Path = FIXTURES) -> dict[str, Any]:
-    """Return the four recordings by endpoint name, deep-copied for mutation."""
+    """Return the recordings by endpoint name (file stem), freshly parsed for mutation."""
     return {name[:-5]: json.loads((directory / name).read_text()) for name in FIXTURE_FILES}
 
 
@@ -85,12 +111,44 @@ class ControllerState:
     networks: list[dict[str, Any]]
     profiles: list[dict[str, Any]]
     clients: list[dict[str, Any]]
+    wlans: list[dict[str, Any]] = field(default_factory=list)
+    settings: list[dict[str, Any]] = field(default_factory=list)
+    users: list[dict[str, Any]] = field(default_factory=list)
+    firewall_policies: list[dict[str, Any]] = field(default_factory=list)
+    firewall_zones: list[dict[str, Any]] = field(default_factory=list)
+    serve_firewall: bool = True
     requests: list[Recorded] = field(default_factory=list)
     fail_put: bool = False
     put_does_not_apply: bool = False
     sessions: set[str] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
     next_profile: int = 0x80
+    next_network: int = 0x80
+
+    def collection(self, kind: str) -> list[dict[str, Any]]:
+        return {
+            'networkconf': self.networks,
+            'portconf': self.profiles,
+            'wlanconf': self.wlans,
+            'user': self.users,
+        }[kind]
+
+    def create_network(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.next_network += 1
+        created = {
+            **body,
+            '_id': f'65a0000000000000000000{self.next_network:02x}',
+            'site_id': '65c000000000000000000001',
+        }
+        self.networks.append(created)
+        zone_id = body.get('firewall_zone_id')
+        for zone in self.firewall_zones:
+            if zone.get('_id') == zone_id or (
+                zone_id is None and zone.get('zone_key') == 'internal'
+            ):
+                zone.setdefault('network_ids', []).append(created['_id'])
+                break
+        return created
 
     def device(self, device_id: str) -> dict[str, Any] | None:
         for device in self.devices:
@@ -194,14 +252,23 @@ class _Handler(BaseHTTPRequestHandler):
             return 200, legacy(state.networks), None
         if method == 'GET' and path == f'{API}/stat/sta':
             return 200, legacy(state.clients), None
-        if method == 'GET' and path in (f'{API}/rest/user', f'{API}/stat/alluser'):
+        if method == 'GET' and path == f'{API}/stat/alluser':
             return 200, legacy([]), None
-        if path == f'{API}/rest/portconf':
-            if method == 'GET':
-                return 200, legacy(state.profiles), None
-            if method == 'POST' and isinstance(body, dict):
-                return 200, legacy([state.create_profile(body)]), None
-            return 400, _error('api.err.Invalid'), None
+        if method == 'GET' and path == f'{API}/stat/sysinfo':
+            return 200, legacy([{'version': CONTROLLER_VERSION, 'build': 'stub'}]), None
+        if method == 'GET' and path == f'{API}/rest/setting':
+            return 200, legacy(state.settings), None
+        if method == 'GET' and path in (f'{V2}/firewall-policies', f'{V2}/firewall/zone'):
+            if not state.serve_firewall:
+                return 404, {'code': 'api.err.NotFound'}, None
+            data = state.firewall_policies if path.endswith('policies') else state.firewall_zones
+            return 200, data, None
+        setting = _SETTING.match(path)
+        if setting:
+            return _put_setting(state, method, *setting.groups(), body)
+        obj = _OBJECT.match(path)
+        if obj:
+            return _object_route(state, method, obj.group(1), obj.group(2), body)
         match = _DEVICE_ID.match(path)
         if match:
             kind, device_id = match.groups()
@@ -227,6 +294,144 @@ class _Handler(BaseHTTPRequestHandler):
             device['port_overrides'] = copy.deepcopy(body['port_overrides'])
             device['cfgversion'] = secrets.token_hex(8)
         return 200, legacy([device]), None
+
+
+# -- the migration's write routes ------------------------------------------------------------
+
+
+def _interface(value: Any) -> ipaddress.IPv4Interface | None:
+    try:
+        return ipaddress.IPv4Interface(str(value))
+    except ValueError:
+        return None
+
+
+def network_problem(candidate: dict[str, Any], others: list[dict[str, Any]]) -> str | None:
+    """The ``api.err`` the controller answers for ``candidate`` beside ``others``, or None."""
+    name = str(candidate.get('name') or '').strip().lower()
+    vlan = candidate.get('vlan') if candidate.get('vlan_enabled') else None
+    iface = _interface(candidate.get('ip_subnet'))
+    if candidate.get('attr_hidden_id') == 'LAN' and candidate.get('vlan_enabled'):
+        return 'api.err.VlanNotAllowed'
+    for other in others:
+        if name and str(other.get('name') or '').strip().lower() == name:
+            return 'api.err.NetworkNameExists'
+        if vlan is not None and other.get('vlan_enabled') and other.get('vlan') == vlan:
+            return 'api.err.VlanUsed'
+        theirs = _interface(other.get('ip_subnet'))
+        if iface is not None and theirs is not None and iface.network.overlaps(theirs.network):
+            return 'api.err.IpSubnetOverlap'
+    if iface is not None:
+        for key in ('dhcpd_start', 'dhcpd_stop'):
+            if key in candidate and _interface(candidate[key]) is not None:
+                if ipaddress.IPv4Address(candidate[key]) not in iface.network:
+                    return 'api.err.DhcpRangeOutsideSubnet'
+    return None
+
+
+def rehome_clients(state: ControllerState) -> None:
+    """Put each client on the network whose subnet holds its address, as its next frame would.
+
+    A client keeps its address through the cutover (same subnet, same gateway); what moves is
+    the network that subnet belongs to. Clients with no matching network keep theirs.
+    """
+    for client in state.clients:
+        try:
+            address = ipaddress.IPv4Address(str(client.get('ip')))
+        except ValueError:
+            continue
+        for network in state.networks:
+            iface = _interface(network.get('ip_subnet'))
+            if iface is not None and address in iface.network:
+                client['network_id'] = network['_id']
+                client['network'] = network.get('name')
+                break
+
+
+def _in_use(state: ControllerState, kind: str, object_id: str) -> bool:
+    if kind == 'networkconf':
+        return any(w.get('networkconf_id') == object_id for w in state.wlans) or any(
+            p.get('native_networkconf_id') == object_id
+            for p in state.profiles
+            if not p.get('attr_no_delete')
+        )
+    if kind == 'portconf':
+        return any(
+            entry.get('portconf_id') == object_id
+            for device in state.devices
+            for entry in device.get('port_overrides') or []
+        )
+    return False
+
+
+def _object_route(
+    state: ControllerState, method: str, kind: str, object_id: str | None, body: Any
+) -> tuple[int, Any, str | None]:
+    items = state.collection(kind)
+    if object_id is None:
+        if method == 'GET':
+            return 200, legacy(items), None
+        if method == 'POST' and isinstance(body, dict) and kind == 'portconf':
+            return 200, legacy([state.create_profile(body)]), None
+        if method == 'POST' and isinstance(body, dict) and kind == 'networkconf':
+            problem = network_problem(body, state.networks)
+            if problem:
+                return 400, _error(problem), None
+            created = state.create_network(body)
+            rehome_clients(state)
+            return 200, legacy([created]), None
+        return 400, _error('api.err.Invalid'), None
+    current = next((item for item in items if item.get('_id') == object_id), None)
+    if current is None:
+        return 400, _error('api.err.IdInvalid'), None
+    if method == 'GET':
+        return 200, legacy([current]), None
+    if method == 'DELETE':
+        if current.get('attr_no_delete'):
+            return 400, _error('api.err.NoDelete'), None
+        if _in_use(state, kind, object_id):
+            return 400, _error('api.err.ObjectReferredBy'), None
+        items.remove(current)
+        for zone in state.firewall_zones:
+            if object_id in zone.get('network_ids', []):
+                zone['network_ids'].remove(object_id)
+        return 200, legacy([]), None
+    if method != 'PUT' or not isinstance(body, dict):
+        return 400, _error('api.err.Invalid'), None
+    merged = {**current, **copy.deepcopy(body), '_id': object_id}
+    if kind == 'networkconf':
+        others = [n for n in state.networks if n.get('_id') != object_id]
+        problem = network_problem(merged, others)
+        if problem:
+            return 400, _error(problem), None
+    known = {n.get('_id') for n in state.networks}
+    if kind == 'wlanconf' and merged.get('networkconf_id') not in known:
+        return 400, _error('api.err.InvalidNetworkId'), None
+    if kind == 'user' and merged.get('network_id') and merged.get('network_id') not in known:
+        return 400, _error('api.err.InvalidNetworkId'), None
+    if state.put_does_not_apply:
+        return 200, legacy([current]), None
+    current.clear()
+    current.update(merged)
+    if kind == 'networkconf':
+        rehome_clients(state)
+    return 200, legacy([current]), None
+
+
+def _put_setting(
+    state: ControllerState, method: str, key: str, setting_id: str, body: Any
+) -> tuple[int, Any, str | None]:
+    current = next(
+        (s for s in state.settings if s.get('key') == key and s.get('_id') == setting_id), None
+    )
+    if current is None:
+        return 400, _error('api.err.IdInvalid'), None
+    if method == 'GET':
+        return 200, legacy([current]), None
+    if method != 'PUT' or not isinstance(body, dict):
+        return 400, _error('api.err.Invalid'), None
+    current.update({**copy.deepcopy(body), 'key': key, '_id': setting_id})
+    return 200, legacy([current]), None
 
 
 class _Server(ThreadingHTTPServer):
@@ -287,6 +492,11 @@ class ControllerStub:
             networks=loaded['networkconf'],
             profiles=loaded['portconf'],
             clients=loaded['sta'],
+            wlans=loaded['wlanconf'],
+            settings=loaded['setting'],
+            users=loaded['user'],
+            firewall_policies=loaded['firewall_policies'],
+            firewall_zones=loaded['firewall_zones'],
         )
         self._tmp = tempfile.TemporaryDirectory(prefix='unifi-stub-')
         self._server = _Server(self.state, self_signed_context(Path(self._tmp.name)))
@@ -373,7 +583,21 @@ class ControllerStub:
         with self.state.lock:
             self.state.fail_put = value
 
+    def set_serve_firewall(self, value: bool) -> None:
+        """Make the v2 firewall reads answer 404 (an older controller) when False."""
+        with self.state.lock:
+            self.state.serve_firewall = value
+
+    def credentials(self) -> Any:
+        """Explicit credentials for this stub (a write client built on them reaches only it)."""
+        from unifi_mapper.core.utils.auth import Credentials
+
+        host, port = self._server.server_address[:2]
+        return Credentials(
+            host=str(host), port=int(port), api_token=TOKEN, site=SITE, verify_ssl=False
+        )
+
     def set_put_does_not_apply(self, value: bool = True) -> None:
-        """Make ``PUT rest/device`` answer 200 without changing the device."""
+        """Make every PUT (devices and the migration's objects) answer 200 without applying."""
         with self.state.lock:
             self.state.put_does_not_apply = value

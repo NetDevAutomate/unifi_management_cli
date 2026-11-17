@@ -80,13 +80,33 @@ def test_recordings_keep_the_real_distribution() -> None:
     home = next(n for n in loaded['networkconf'] if n['name'] == 'Home LAN')
     assert home['vlan_enabled'] is False and 'vlan' not in home
     assert len(loaded['portconf']) >= 20
-    [device] = loaded['device']
+    device = next(d for d in loaded['device'] if d['_id'] == '650000000000000000000d01')
     assert sorted(o['port_idx'] for o in device['port_overrides']) == [1, 3, 5]
     assert len(device['port_table']) == 5 and 'cfgversion' in device
     uplink = next(p for p in device['port_table'] if p['port_idx'] == 5)
     assert uplink['is_uplink'] is True and device['uplink']['port_idx'] == 5
-    [client] = loaded['sta']
+    client = next(c for c in loaded['sta'] if c['mac'] == '02:00:00:00:00:0b')
     assert (client['sw_port'], client['vlan'], client['mac']) == (1, 1, '02:00:00:00:00:0b')
+
+
+def test_recordings_carry_what_pins_the_default_network() -> None:
+    """The migration's traps (issue 111): every kind of object that names the default network."""
+    loaded = load_fixtures()
+    default = next(n for n in loaded['networkconf'] if n.get('attr_hidden_id') == 'LAN')['_id']
+    second = next(d for d in loaded['device'] if d['_id'] == '650000000000000000000d02')
+    overridden = {o['port_idx'] for o in second['port_overrides']}
+    assert [p['port_idx'] for p in second['port_table'] if p['port_idx'] not in overridden] == [
+        1,
+        2,
+    ]
+    assert [o['port_idx'] for o in second['port_overrides'] if 'native_networkconf_id' in o] == [3]
+    assert sorted(w['networkconf_id'] == default for w in loaded['wlanconf']) == [False, True]
+    on_default = [u for u in loaded['user'] if u.get('use_fixedip') and u['network_id'] == default]
+    assert len(on_default) == 3
+    assert sum(1 for u in loaded['user'] if u.get('use_fixedip')) == 4
+    keys = {s['key'] for s in loaded['setting'] if default in json.dumps(s)}
+    assert keys == {'global_switch', 'ips', 'ether_lighting'}
+    assert sum(default in json.dumps(p) for p in loaded['firewall_policies']) == 1
 
 
 def test_every_recording_is_valid_json_with_a_list_root() -> None:

@@ -1,0 +1,28 @@
+[
+  {
+    "_id": "65e000000000000000000001",
+    "enabled": true,
+    "hide_ssid": false,
+    "is_guest": false,
+    "name": "Home WiFi",
+    "networkconf_id": "65a000000000000000000001",
+    "security": "wpapsk",
+    "site_id": "65c000000000000000000001",
+    "usergroup_id": "65c100000000000000000001",
+    "wpa_enc": "ccmp",
+    "wpa_mode": "wpa2"
+  },
+  {
+    "_id": "65e000000000000000000002",
+    "enabled": true,
+    "hide_ssid": true,
+    "is_guest": false,
+    "name": "IoT WiFi",
+    "networkconf_id": "65a000000000000000000004",
+    "security": "wpapsk",
+    "site_id": "65c000000000000000000001",
+    "usergroup_id": "65c100000000000000000001",
+    "wpa_enc": "ccmp",
+    "wpa_mode": "wpa2"
+  }
+]

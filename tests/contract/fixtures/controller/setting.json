@@ -1,0 +1,63 @@
+[
+  {
+    "_id": "65d000000000000000000001",
+    "dhcp_snoop": true,
+    "flowctrl_enabled": false,
+    "igmp_snooping": {
+      "enabled": true,
+      "fast_leave_network_ids": [
+        "65a000000000000000000001"
+      ],
+      "network_ids": [
+        "65a000000000000000000001",
+        "65a000000000000000000004"
+      ]
+    },
+    "jumboframe_enabled": true,
+    "key": "global_switch",
+    "site_id": "65c000000000000000000001"
+  },
+  {
+    "_id": "65d000000000000000000002",
+    "dns_filtering": true,
+    "dns_filters": [
+      {
+        "allowed_sites": [],
+        "blocked_sites": [],
+        "blocked_tld": [],
+        "filter": "family",
+        "name": "Home filter",
+        "network_id": "65a000000000000000000001"
+      }
+    ],
+    "enabled_networks": [
+      "65a000000000000000000001",
+      "65a000000000000000000004"
+    ],
+    "ips_mode": "ids",
+    "key": "ips",
+    "site_id": "65c000000000000000000001"
+  },
+  {
+    "_id": "65d000000000000000000003",
+    "enabled": true,
+    "key": "ether_lighting",
+    "network_overrides": [
+      {
+        "key": "65a000000000000000000001",
+        "raw_color_hex": "2F80ED"
+      },
+      {
+        "key": "65a000000000000000000004",
+        "raw_color_hex": "27AE60"
+      }
+    ],
+    "site_id": "65c000000000000000000001"
+  },
+  {
+    "_id": "65d000000000000000000004",
+    "code": 826,
+    "key": "country",
+    "site_id": "65c000000000000000000001"
+  }
+]
