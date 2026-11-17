@@ -413,6 +413,24 @@ class UniFiClient:
 
         return await self._request('PUT', path, json=data, params=params)
 
+    async def delete(self, path: str, **params: Any) -> Any:
+        """Make authenticated DELETE request to UniFi API.
+
+        The read-only transport refuses it, like every write; only a client built on
+        explicit credentials (a write client) can send one.
+
+        Args:
+            path: API path
+            **params: Query parameters
+
+        Returns:
+            JSON response data
+        """
+        if not self._authenticated:
+            await self.connect()
+
+        return await self._request('DELETE', path, params=params)
+
     def build_path(self, endpoint: str) -> str:
         """Build full API path with site.
 
