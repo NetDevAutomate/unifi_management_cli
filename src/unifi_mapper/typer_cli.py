@@ -300,6 +300,16 @@ app.add_typer(backup_app, name='backup')
 app.add_typer(gateway_app, name='gateway')
 app.add_typer(vlan_traffic_app, name='vlan-traffic')
 app.add_typer(routeros_app, name='routeros')
+migrate_app = typer.Typer(
+    help='🧭 Site-wide network migrations: plan, review, apply, verify, roll back (CLI only)',
+    pretty_exceptions_show_locals=False,
+)
+home_vlan_app = typer.Typer(
+    help='🏠 Move the untagged default network onto a tagged VLAN, in reversible phases',
+    pretty_exceptions_show_locals=False,
+)
+migrate_app.add_typer(home_vlan_app, name='home-vlan')
+app.add_typer(migrate_app, name='migrate')
 
 
 def _configured_dir(configured: Optional[str], default_name: str) -> Path:
@@ -7420,6 +7430,518 @@ def _load_expectations(path: Path) -> list[dict[str, Any]]:
             code=2,
         )
     return data
+
+
+# =============================================================================
+# migrate home-vlan: the site-wide default-network migration (plan, apply, verify)
+# =============================================================================
+
+MIGRATION_ID_HELP = 'Migration id: the directory its snapshots and plans live in'
+PHASE_HELP = 'prestage, cutover or cleanup'
+CHECK_HELP = 'preflight, post-prestage, post-cutover or post-cleanup'
+
+
+def _run_migration[T](run: Callable[[], Coroutine[Any, Any, T]]) -> T:
+    """Load the config and run one migration coroutine behind the read-only transport.
+
+    The reads borrow the guarded shared client (``_guarded``); ``apply_phase`` and
+    ``rollback_phase`` build their own write client. A declined or unaskable confirmation
+    exits 3, ``--yes`` on the cutover and a bad argument exit 2, any other refusal 1.
+    """
+    import asyncio
+    from .core.utils.errors import ToolError
+    from .core.utils.redact import redact_text
+    from .migrate.apply import APPLY_DECLINED, CONFIRMATION_UNAVAILABLE, YES_REFUSED
+
+    load_env_from_config(str(state.config_path or get_default_config_path()))
+    try:
+        return asyncio.run(_guarded(run))
+    except ToolError as e:
+        if e.error_code in (APPLY_DECLINED, CONFIRMATION_UNAVAILABLE):
+            _fail(e, code=EXIT_CONFIRMATION_DECLINED)
+        _fail(e, code=2 if e.error_code == YES_REFUSED else 1)
+    except ValueError as e:
+        _fail(e, code=2)
+    except (typer.Exit, typer.Abort):
+        raise
+    except Exception as e:  # noqa: BLE001 - every failure ends the command cleanly
+        if state.debug:
+            _print_debug_traceback(err_console)
+        _fail(f'Error: {redact_text(e)}')
+
+
+def _migration_spec(
+    source: Optional[str],
+    target_name: str,
+    vid: int,
+    temp_subnet: Optional[str],
+    parking_subnet: Optional[str],
+    stub_name: str,
+) -> Any:
+    from .migrate.spec import MigrationSpec
+    from pydantic import ValidationError
+
+    try:
+        return MigrationSpec(
+            source_id=source,
+            target_name=target_name,
+            target_vid=vid,
+            temp_subnet=temp_subnet,
+            parking_subnet=parking_subnet,
+            stub_name=stub_name,
+        )
+    except ValidationError as e:
+        _fail(f'invalid migration spec: {e.errors()[0]["msg"]}', code=2)
+
+
+async def _capture(migration_id: str, label: str) -> Any:
+    """One snapshot through a client without credentials: it borrows the guarded holder."""
+    from .core.utils.client import UniFiClient
+    from .migrate.snapshot import capture_snapshot
+
+    async with UniFiClient() as client:
+        return await capture_snapshot(client, migration_id=migration_id, label=label)
+
+
+def _phase(value: str) -> Any:
+    from .migrate.plan import Phase
+
+    try:
+        return Phase(value)
+    except ValueError:
+        _fail(f'--phase must be one of: {", ".join(p.value for p in Phase)}', code=2)
+
+
+def _migration_confirmer() -> Any:
+    """Ask on the terminal once per run; the cutover needs its name typed, not a y."""
+    from .migrate import render
+    from .migrate.plan import Phase
+    from .ports.apply import Decision
+
+    async def confirm(plan: Any, phase: Any, steps: list[Any], action: str) -> Any:
+        if not _stdin_is_a_tty():
+            err_console.print(
+                '[red]no terminal to confirm on; nothing was written[/red]', soft_wrap=True
+            )
+            return Decision.UNAVAILABLE
+        render.preview(console, plan, phase, steps, action)
+        if phase is Phase.CUTOVER:
+            answer = typer.prompt(
+                f'Type "{phase.value}" to {action} it', default='', show_default=False
+            )
+            return Decision.ACCEPTED if answer.strip() == phase.value else Decision.DECLINED
+        answer = typer.prompt(f'{action.capitalize()}? [y/N]', default='n', show_default=False)
+        return Decision.ACCEPTED if answer.strip().lower() in ('y', 'yes') else Decision.DECLINED
+
+    return confirm
+
+
+SourceOption = Annotated[
+    Optional[str],
+    typer.Option('--source', help="Network id to move (default: the built-in 'LAN')"),
+]
+TargetNameOption = Annotated[str, typer.Option('--target-name', help='Name of the new network')]
+VidOption = Annotated[
+    int, typer.Option('--vid', min=2, max=4094, help='VLAN id of the new network')
+]
+TempOption = Annotated[
+    Optional[str],
+    typer.Option('--temp-subnet', help='Temporary gateway/prefix (default 10.<vid>.0.254/24)'),
+]
+ParkingOption = Annotated[
+    Optional[str],
+    typer.Option(
+        '--parking-subnet',
+        help='Gateway/prefix the source is parked on (default: its third octet set to 254)',
+    ),
+]
+StubOption = Annotated[str, typer.Option('--stub-name', help='Name the parked source gets')]
+AssignOption = Annotated[
+    Optional[str],
+    typer.Option(
+        '--assign-profile', help='Profile id every un-profiled port gets (skip matching)'
+    ),
+]
+DeletesOption = Annotated[
+    bool, typer.Option('--include-deletes', help='Plan deleting unused source-native profiles')
+]
+RenamesOption = Annotated[
+    bool, typer.Option('--include-renames', help='Plan renaming "VLAN 1" profiles to the new VID')
+]
+IdOption = Annotated[str, typer.Option('--id', help=MIGRATION_ID_HELP)]
+JsonOption = Annotated[bool, typer.Option('--json', help='Print JSON instead of tables')]
+PlanOption = Annotated[
+    Optional[str], typer.Option('--plan', help='Plan id (default: the newest plan)')
+]
+
+
+@home_vlan_app.command('snapshot')
+def migrate_home_vlan_snapshot(
+    label: Annotated[
+        Optional[str], typer.Option('--label', help='Snapshot label (default: the time)')
+    ] = None,
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """📸 Read every object the migration touches and save it (secrets stripped). Read-only.
+
+    GETs only, behind the read-only transport: networks, port profiles, SSIDs, settings,
+    fixed-IP users, devices, clients and, where served, the v2 firewall policies and zones.
+    A label is never overwritten.
+    """
+    from .migrate import render
+    from .migrate.snapshot import SnapshotStore, check_name, default_label
+
+    with _offline_errors():
+        store = SnapshotStore(migration_id)
+        chosen = check_name(label, 'snapshot label') if label else default_label()
+        if store.path(chosen).exists():
+            _fail(f'snapshot {chosen!r} exists; labels are never reused', code=2)
+
+    snap = _run_migration(lambda: _capture(migration_id, chosen))
+    with _offline_errors():
+        path = store.save(snap)
+    if as_json:
+        _emit_json({'path': str(path), **snap.model_dump(mode='json')})
+        return
+    render.snapshot_summary(console, snap, path)
+
+
+@home_vlan_app.command('preflight')
+def migrate_home_vlan_preflight(
+    source: SourceOption = None,
+    target_name: TargetNameOption = 'Home',
+    vid: VidOption = 125,
+    temp_subnet: TempOption = None,
+    parking_subnet: ParkingOption = None,
+    stub_name: StubOption = 'Default-stub',
+    assign_profile: AssignOption = None,
+    include_deletes: DeletesOption = False,
+    include_renames: RenamesOption = False,
+    backup: Annotated[
+        Optional[Path],
+        typer.Option('--backup', help='A downloaded controller backup (.unf): its age is checked'),
+    ] = None,
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """🛫 Check the site is ready for the migration. Read-only; exits 1 on any FAIL.
+
+    Takes a snapshot (saved as preflight-<time>), then checks the spec (VLAN id, name and
+    subnets free), that no device manages on the source, what pins the source, blocked
+    steps, firewall policies naming it, the backup's age, the controller version and that
+    this machine has an address off the source subnet.
+    """
+    from .migrate import render
+    from .migrate.snapshot import SnapshotStore, default_label
+    from .migrate.validate import preflight
+
+    spec = _migration_spec(source, target_name, vid, temp_subnet, parking_subnet, stub_name)
+    store = SnapshotStore(migration_id)
+    snap = _run_migration(lambda: _capture(migration_id, default_label('preflight')))
+    with _offline_errors():
+        store.save(snap)
+        report = preflight(
+            snap,
+            spec,
+            backup=backup,
+            include_deletes=include_deletes,
+            include_renames=include_renames,
+            assign_profile_id=assign_profile,
+        )
+    if as_json:
+        _emit_json(report.as_dict())
+    else:
+        render.report(console, report)
+        console.print(f'Snapshot: {escape(snap.label)}')
+    if report.status == 'FAIL':
+        raise typer.Exit(1)
+
+
+@home_vlan_app.command('plan')
+def migrate_home_vlan_plan(
+    source: SourceOption = None,
+    target_name: TargetNameOption = 'Home',
+    vid: VidOption = 125,
+    temp_subnet: TempOption = None,
+    parking_subnet: ParkingOption = None,
+    stub_name: StubOption = 'Default-stub',
+    assign_profile: AssignOption = None,
+    include_deletes: DeletesOption = False,
+    include_renames: RenamesOption = False,
+    snapshot: Annotated[
+        Optional[str],
+        typer.Option('--snapshot', help='Snapshot label or file (default: the newest)'),
+    ] = None,
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """📝 Plan the whole migration from a saved snapshot; writes a plan file only.
+
+    Contacts nothing: the plan is built from the newest snapshot (or --snapshot), so take
+    one with `snapshot` or `preflight` first. Every step carries the fields it expects,
+    the fields it sets and its inverse; apply re-reads each object before writing it.
+    """
+    from .migrate import render
+    from .migrate.planner import plan_migration
+    from .migrate.snapshot import SnapshotStore
+    from .migrate.store import MigrationPlanStore
+
+    spec = _migration_spec(source, target_name, vid, temp_subnet, parking_subnet, stub_name)
+    with _offline_errors():
+        snapshots = SnapshotStore(migration_id)
+        try:
+            snap = snapshots.load(snapshot) if snapshot else snapshots.latest()
+        except FileNotFoundError:
+            _fail('no snapshot yet: run `migrate home-vlan snapshot` or `preflight` first', code=1)
+        plan = plan_migration(
+            snap,
+            spec,
+            include_deletes=include_deletes,
+            include_renames=include_renames,
+            assign_profile_id=assign_profile,
+        )
+        path = MigrationPlanStore(migration_id).save(plan)
+    if as_json:
+        _emit_json({'path': str(path), 'summary': plan.summary(), **plan.model_dump(mode='json')})
+        return
+    render.plan(console, plan)
+    console.print(f'Plan saved: {escape(str(path))}')
+    if plan.blocked():
+        err_console.print(
+            f'[red]{len(plan.blocked())} step(s) are blocked; apply will refuse them[/red]'
+        )
+
+
+@home_vlan_app.command('show')
+def migrate_home_vlan_show(
+    plan_id: Annotated[Optional[str], typer.Argument(help='Plan id (default: the newest)')] = None,
+    phase: Annotated[Optional[str], typer.Option('--phase', help=PHASE_HELP)] = None,
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """🗒 Show a stored plan: every step with its status, before and after. Contacts nothing."""
+    from .migrate import render
+    from .migrate.store import MigrationPlanStore
+
+    with _offline_errors():
+        try:
+            plan = MigrationPlanStore(migration_id).resolve(plan_id)
+        except FileNotFoundError:
+            _fail('no plan yet: run `migrate home-vlan plan` first', code=1)
+    chosen = _phase(phase) if phase else None
+    if as_json:
+        _emit_json({'summary': plan.summary(), **plan.model_dump(mode='json')})
+        return
+    render.plan(console, plan, phase=chosen, detail=True)
+
+
+def _phase_command(
+    action: str,
+    phase_name: str,
+    plan_id: Optional[str],
+    migration_id: str,
+    apply: bool,
+    yes: bool,
+    as_json: bool,
+) -> None:
+    from .core.utils.errors import ToolError
+    from .migrate import render
+    from .migrate.apply import (
+        apply_phase,
+        gate_apply,
+        gate_rollback,
+        pending_steps,
+        rollback_phase,
+    )
+    from .migrate.store import MigrationPlanStore
+
+    phase = _phase(phase_name)
+    store = MigrationPlanStore(migration_id)
+    with _offline_errors():
+        try:
+            plan = store.resolve(plan_id)
+        except FileNotFoundError:
+            _fail('no plan yet: run `migrate home-vlan plan` first', code=1)
+    if not apply:
+        steps = pending_steps(plan, phase, 'apply' if action == 'apply' else 'rollback')
+        refusal = None
+        try:
+            (gate_apply if action == 'apply' else gate_rollback)(plan, phase)
+        except ToolError as e:
+            refusal = f'{e.error_code}: {e.message}'
+        if as_json:
+            _emit_json(
+                {
+                    'dry_run': True,
+                    'plan_id': plan.id,
+                    'phase': phase.value,
+                    'action': action,
+                    'would_refuse': refusal,
+                    'steps': [s.model_dump(mode='json') for s in steps],
+                }
+            )
+            return
+        shown = steps if action == 'rollback' else plan.phase_steps(phase)
+        render.preview(console, plan, phase, shown, action)
+        if refusal:
+            err_console.print(f'[red]{action} would refuse now[/red]: {escape(refusal)}')
+        console.print(
+            f'[yellow]Dry run[/yellow]: nothing written. Add --apply to {action} '
+            f'{len(steps)} write(s).'
+        )
+        return
+    confirmer = _migration_confirmer()
+    run = apply_phase if action == 'apply' else rollback_phase
+
+    async def go() -> Any:
+        return await run(plan.id, phase, confirmer, store=store, assume_yes=yes)
+
+    outcome = _run_migration(go)
+    if as_json:
+        _emit_json(outcome.model_dump(mode='json'))
+    else:
+        render.result(console, outcome)
+    if not outcome.ok:
+        raise typer.Exit(1)
+
+
+@home_vlan_app.command('apply')
+def migrate_home_vlan_apply(
+    phase: Annotated[str, typer.Option('--phase', help=PHASE_HELP)],
+    plan_id: PlanOption = None,
+    apply: Annotated[bool, typer.Option('--apply', help='⚡ Write (default: a dry run)')] = False,
+    yes: Annotated[
+        bool, typer.Option('--yes', help='Skip the question (refused for the cutover)')
+    ] = False,
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """✍ Apply one phase of the plan. A dry run unless --apply; WRITES the controller then.
+
+    Refused while the phase has a blocked step, an earlier phase is not done and verified,
+    or a later phase has run. Shows every step and asks once (the cutover needs its name
+    typed; --yes is refused for it). Each step re-reads its object first (STEP_STALE),
+    writes, and re-reads to verify (STEP_VERIFY_FAILED); the run stops at the first failure
+    and a re-run resumes there. Exit 1 when a step failed, 3 when declined.
+    """
+    _phase_command('apply', phase, plan_id, migration_id, apply, yes, as_json)
+
+
+@home_vlan_app.command('rollback')
+def migrate_home_vlan_rollback(
+    phase: Annotated[str, typer.Option('--phase', help=PHASE_HELP)],
+    plan_id: PlanOption = None,
+    apply: Annotated[bool, typer.Option('--apply', help='⚡ Write (default: a dry run)')] = False,
+    yes: Annotated[
+        bool, typer.Option('--yes', help='Skip the question (refused for the cutover)')
+    ] = False,
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """↩ Undo one phase: the inverses of its done steps, newest first. Dry run unless --apply.
+
+    Refused while a later phase still has writes in place. Same per-step re-read and
+    verify as apply, and its own confirmation.
+    """
+    _phase_command('rollback', phase, plan_id, migration_id, apply, yes, as_json)
+
+
+@home_vlan_app.command('verify')
+def migrate_home_vlan_verify(
+    phase: Annotated[str, typer.Option('--phase', help=CHECK_HELP)],
+    plan_id: PlanOption = None,
+    client_tolerance: Annotated[
+        Optional[int],
+        typer.Option('--client-tolerance', min=0, help='Clients allowed missing after cutover'),
+    ] = None,
+    backup: Annotated[
+        Optional[Path], typer.Option('--backup', help='A downloaded backup (preflight only)')
+    ] = None,
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """✅ Run one phase's read-only checks against the live site. Exit 1 on any FAIL.
+
+    Takes a snapshot (saved as verify-<check>-<time>) and checks it. The post-phase result is
+    kept on the plan: the next phase's apply needs it to have no FAIL row. WARN rows are
+    shown and do not fail the command.
+    """
+    from .migrate import render, validate
+    from .migrate.plan import CheckSet, now
+    from .migrate.snapshot import SnapshotStore, default_label
+    from .migrate.spec import MigrationSpec
+    from .migrate.store import MigrationPlanStore
+
+    try:
+        check = CheckSet(phase)
+    except ValueError:
+        _fail(f'--phase must be one of: {", ".join(c.value for c in CheckSet)}', code=2)
+    plans = MigrationPlanStore(migration_id)
+    plan = None
+    with _offline_errors():
+        try:
+            plan = plans.resolve(plan_id)
+        except FileNotFoundError:
+            if check is not CheckSet.PREFLIGHT:
+                _fail('no plan yet: run `migrate home-vlan plan` first', code=1)
+    snap = _run_migration(lambda: _capture(migration_id, default_label(f'verify-{check.value}')))
+    with _offline_errors():
+        SnapshotStore(migration_id).save(snap)
+        if check is CheckSet.PREFLIGHT:
+            spec = (
+                MigrationSpec()
+                if plan is None
+                else MigrationSpec(
+                    source_id=plan.spec.source_id,
+                    target_name=plan.spec.target_name,
+                    target_vid=plan.spec.target_vid,
+                    temp_subnet=plan.spec.temp_subnet,
+                    parking_subnet=plan.spec.parking_subnet,
+                    stub_name=plan.spec.stub_name,
+                )
+            )
+            report = validate.preflight(snap, spec, backup=backup)
+        else:
+            assert plan is not None
+            if check is CheckSet.POST_PRESTAGE:
+                report = validate.post_prestage(snap, plan)
+            elif check is CheckSet.POST_CUTOVER:
+                report = validate.post_cutover(snap, plan, client_tolerance=client_tolerance)
+            else:
+                report = validate.post_cleanup(snap, plan)
+            fresh = plans.load(plan.id)
+            validate.record(fresh, report, now())
+            plans.save(fresh)
+    if as_json:
+        _emit_json(report.as_dict())
+    else:
+        render.report(console, report)
+    if report.status == 'FAIL':
+        raise typer.Exit(1)
+
+
+@home_vlan_app.command('diff')
+def migrate_home_vlan_diff(
+    snapshot_a: Annotated[str, typer.Argument(help='Snapshot label or file (the earlier)')],
+    snapshot_b: Annotated[str, typer.Argument(help='Snapshot label or file (the later)')],
+    migration_id: IdOption = 'home-vlan-125',
+    as_json: JsonOption = False,
+):
+    """🔍 Field-by-field diff of two saved snapshots (devices by port overrides). Offline."""
+    from .migrate import render
+    from .migrate.snapshot import SnapshotStore, diff_snapshots
+
+    with _offline_errors():
+        store = SnapshotStore(migration_id)
+        try:
+            rows = diff_snapshots(store.load(snapshot_a), store.load(snapshot_b))
+        except FileNotFoundError as e:
+            _fail(f'no such snapshot: {e}', code=2)
+    if as_json:
+        _emit_json(rows)
+        return
+    render.diff(console, rows)
 
 
 if __name__ == '__main__':

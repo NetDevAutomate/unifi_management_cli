@@ -419,6 +419,20 @@ agent's own connection.
 file (`~` expanded; blank means the default); set them where both the CLI and the MCP server
 read them, since the two must share one store.
 
+## Default Network Migration (plan, verify, apply)
+
+`migrate home-vlan` moves the clients of the untagged built-in default network onto a new
+tagged network with the same subnet, in three reversible phases (prestage, cutover, cleanup),
+with a read-only check before and after each. The guide is
+[home-vlan-migration.md](../guides/home-vlan-migration.md).
+
+```bash
+unifi-mapper migrate home-vlan preflight
+unifi-mapper migrate home-vlan plan
+unifi-mapper migrate home-vlan apply --phase prestage --apply
+unifi-mapper migrate home-vlan verify --phase post-prestage
+```
+
 ## Fleet Audits (read-only)
 
 ```bash
@@ -573,6 +587,14 @@ Every command on the `unifi-mapper` entry point. All are read-only unless noted.
 | `ports plan` | Plan moving one port to a profile (`--profile ID`, or `--native NET --tagged NET,NET`); writes a plan file only |
 | `ports apply` | Apply a stored port plan after confirming (`--yes` skips the prompt; exit 3 when declined or no terminal) |
 | `ports plans` | List the stored port plans, or `show PLAN_ID` with its diff |
+| `migrate home-vlan snapshot` | Capture every object the default-network migration touches (read-only, secrets stripped) |
+| `migrate home-vlan preflight` | Check the site is ready for the migration (read-only; exit 1 on any FAIL) |
+| `migrate home-vlan plan` | Plan the migration's three phases from a saved snapshot; writes a plan file only |
+| `migrate home-vlan show` | Show a stored migration plan: every step, its status, before and after |
+| `migrate home-vlan apply` | Apply one phase (dry run unless `--apply`; `--yes` refused for the cutover; exit 3 when declined) |
+| `migrate home-vlan verify` | Run one phase's read-only checks and keep the result on the plan (exit 1 on any FAIL) |
+| `migrate home-vlan rollback` | Undo one phase's done steps, newest first (dry run unless `--apply`) |
+| `migrate home-vlan diff` | Field-by-field diff of two saved migration snapshots |
 | `analyze ip-conflicts` | Addresses claimed by more than one client, with each client's connection and VLAN |
 | `analyze storms` | Broadcast and multicast storms and high-risk ports from per-port packet counters |
 | `analyze mac-table` | Flapping MACs, access ports learning too many MACs, and MAC-learning alerts |
@@ -667,7 +689,7 @@ Exit codes, across the commands:
 | 0 | Done; a diagnosis found no fault |
 | 1 | An error, reported as one line on stderr (a traceback only with `--debug`, without local variables): a failed read or connection, missing data, or a value a command checks once it runs, such as a `gateway` probe's URL, hostname or interface, or a `diagnose bandwidth` target. Some diagnoses (`diagnose client-connectivity`, for example) also exit 1 when they find a fault or a check could not run |
 | 2 | A usage error, before anything is read: an unknown option, a value outside an option's stated range, a file option naming a directory, an `--output` that can't be written; or an invalid path or value given to a command that contacts nothing (`backup verify`, `diagnose wan-history`, the `vlan-traffic` readers) or to `controller events`' window. Also a check that failed: the validating commands (`analyze port-profiles`, `mtu`, `vlan-coverage`, `uplink-transparency`, `power-budget`, `link-speeds` and `port-profile-usage`, `diagnose all` and `inter-vlan`, `stp drift` and `validate-10g`) exit 2 when their validation fails, `stp apply` and `stp rollback` when a change failed, and `diagnose ap-health` when `--essid` names an SSID the target's 2.4 GHz radio does not carry (after the discovery read, before any sample) or when the printed report could not be written to `--output` |
-| 3 | A confirmation was declined or could not be asked for: `ports apply` without `--yes` when the answer was not `y`, or when stdin is not a terminal (nothing was written) |
+| 3 | A confirmation was declined or could not be asked for: `ports apply` without `--yes` when the answer was not `y`, or when stdin is not a terminal (nothing was written); the same for `migrate home-vlan apply` and `rollback` with `--apply` (the cutover's answer is the word `cutover`) |
 | 130 | Interrupted with Ctrl-C after a partial report was printed (`diagnose ap-health`) |
 
 > Invoke commands through the installed `unifi-mapper` script. `uv run python -m
