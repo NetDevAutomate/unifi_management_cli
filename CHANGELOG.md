@@ -7,6 +7,26 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Added
 
+- `unifi-mapper migrate home-vlan` (issue 111): moves the clients of the untagged built-in
+  default network onto a new tagged network with the same subnet and gateway, in three
+  reversible phases. `snapshot` and `preflight` read the site through the read-only transport
+  (secrets stripped); `plan`, `show` and `diff` contact nothing; `apply --phase
+  prestage|cutover|cleanup` and `rollback --phase ...` are dry runs unless `--apply`, ask once
+  per phase (the cutover's answer is the word `cutover`; `--yes` is refused for it), re-read
+  every object before and after its write (`STEP_STALE`, `STEP_VERIFY_FAILED`), stop at the
+  first failure, resume on a re-run, and record the inform gap between parking the source and
+  promoting the target; `verify --phase preflight|post-prestage|post-cutover|post-cleanup`
+  exits 1 on any FAIL and gates the next phase. CLI only: every command is in
+  `mcp.parity.CLI_ONLY`, and the writes use a fresh client built on explicit credentials.
+  Files live under `~/.local/state/unifi_management_cli/migrations/`
+  (`UNIFI_MIGRATION_DIR`). Guide: `docs/guides/home-vlan-migration.md`.
+- `UniFiClient.delete` (refused by the read-only transport like every write).
+- The contract stub serves and writes networks, profiles, SSIDs, settings and users, serves
+  `stat/sysinfo` and the v2 firewall policies and zones, and enforces the controller's network
+  rules (no overlapping subnet, duplicate name or duplicate VLAN id; DHCP range inside the
+  subnet; no VLAN id on the default network; no delete of an object in use). The recordings
+  gained SSIDs, settings, fixed-IP users, firewall policies and zones, and a second switch with
+  two ports that have no profile and one inline native override.
 - A contract suite for the ports tools over real MCP stdio (issue 109): `tests/contract/`
   starts `unifi-mcp` as a subprocess on the direct surface, points it with `UNIFI_CONFIG` at a
   localhost HTTPS stub serving scrubbed controller recordings (`fixtures/controller/`, pinned by

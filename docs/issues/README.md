@@ -126,3 +126,4 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [108](108-ports-test-fixtures-carried-real-identifiers.md) | The ports test fixtures carried a real switch MAC, name and address in one local commit | resolved (history rewritten before push) |
 | [109](109-cross-repo-contract-suite-for-the-port-tools.md) | A contract suite for the ports tools over real MCP stdio with a recorded controller; two live bugs passed 96% coverage | resolved (`86c4bf8`) |
 | [110](110-two-controller-clients-disagree-on-the-url-scheme.md) | The async and sync controller clients pick the URL scheme by different rules, so a plain-HTTP controller reaches one and not the other | resolved (`541c18c`) |
+| [111](111-home-network-vlan-migration-tool.md) | A plan, verify, apply tool for moving the default network onto a tagged VLAN (CLI only) | open |
