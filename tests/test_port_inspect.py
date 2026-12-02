@@ -375,8 +375,6 @@ def test_load_device_prefers_a_per_device_record_with_a_port_table():
     c.get_device_details.assert_not_called()
 
 
-
-
 def test_inspect_port_falls_back_to_the_device_list_record():
     """Issue 102: a stub from the per-device read falls back to the device-list record.
 

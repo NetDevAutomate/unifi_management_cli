@@ -234,6 +234,26 @@ def build_radio_table_updates(
     return plans, missing
 
 
+IOT_CHANNEL_LOCK_API_ERROR = 'api.err.RadioChannelLockedByIot'
+
+
+def describe_apply_error(error: BaseException) -> str:
+    """Turn a controller write failure into the status line the CLI prints.
+
+    The controller answers a 2.4 GHz channel write with HTTP 400
+    ``api.err.RadioChannelLockedByIot`` when any SSID has IoT Optimization ->
+    "Lock 2.4 GHz to Channel 6 (All APs)" ticked. On 2026-10-29 seven APs failed that
+    way with only the raw JSON to go on; name the cause and the fix instead.
+    """
+    text = str(error)
+    if IOT_CHANNEL_LOCK_API_ERROR in text:
+        return (
+            'FAILED: channel locked by an SSID\'s IoT Optimization ("Lock 2.4 GHz to '
+            f'Channel 6") - {IOT_CHANNEL_LOCK_API_ERROR}; untick it on that WLAN and re-run'
+        )
+    return f'FAILED: {text}'
+
+
 async def apply_radio_config(
     changes: list[dict],
     dry_run: bool = True,
@@ -282,7 +302,7 @@ async def apply_radio_config(
                 await client.force_provision(plan['mac'])
                 status = 'APPLIED'
             except Exception as e:
-                status = f'FAILED: {e}'
+                status = describe_apply_error(e)
             for radio_id in plan['radios']:
                 results.append(
                     {
