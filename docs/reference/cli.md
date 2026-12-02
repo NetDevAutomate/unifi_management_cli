@@ -99,7 +99,25 @@ unifi-mapper inventory check-updates
 
 # Preview the upgrades for the switches; add --apply to trigger them (devices reboot)
 unifi-mapper inventory update-firmware --filter switch
+
+# A device that enters upgrade mode and reboots on its old firmware: serve the image from
+# this host instead. Previews the device, image and URL; add --apply to push (device reboots)
+unifi-mapper inventory push-firmware --device "USW Flex Mini"
 ```
+
+`inventory push-firmware` is for one device that `update-firmware` cannot upgrade because the
+device cannot fetch its image from Ubiquiti's CDN (seen on the USW Flex Mini). It takes the
+image URL and MD5 the controller publishes for the device's pending version, downloads the
+image to a temporary directory, checks the MD5, serves that one file over HTTP from this host
+and sends the controller's custom-upgrade command with that URL. It waits until the device
+reports the new version (`--timeout`, default 300 seconds), then stops the server and removes
+the download. `--device` takes a name or a MAC address; `--bind` and `--port` choose the
+address and port to serve on (by default the interface that routes to the device and any
+free port). The device must be able to reach this host over HTTP, and this host needs internet
+access. Exit 1 says which step failed: the device never fetched the image, or it fetched it
+and still reports the old version. See
+[Firmware push](../guides/use-cases-and-howto.md#firmware-push-for-a-device-that-will-not-upgrade)
+for the flow.
 
 ## Diagnostics
 
@@ -613,6 +631,7 @@ Every command on the `unifi-mapper` entry point. All are read-only unless noted.
 | `inventory check-updates` | Check for firmware updates |
 | `inventory firmware-skew` | Report firmware version skew by model |
 | `inventory update-firmware` | Preview the firmware upgrades available (writes with `--apply`, after a confirmation `--force` skips) |
+| `inventory push-firmware` | Preview upgrading one device from an image served by this host (writes with `--apply`, after a confirmation `--force` skips) |
 | `stp analyze` | Current STP topology and root eligibility |
 | `stp audit-priorities` | One-shot audit: each switch's current vs recommended priority, tie and gateway warnings (read-only) |
 | `stp optimize` | Preview or plan optimal priority changes |

@@ -7,8 +7,10 @@ Integrated into the main unifi-mapper CLI as subcommands.
 import json
 import logging
 import os
+import tempfile
 import time
 import typer
+from . import firmware_push
 from .api_client import UnifiApiClient
 from .cli import get_default_config_path, load_env_from_config
 from .config import UnifiConfig
@@ -826,6 +828,202 @@ def update_firmware(
         console.print('Monitor the UniFi Controller for progress.')
 
     client.logout()
+
+
+def _find_device(categorized: dict[str, list[dict]], wanted: str) -> dict | None:
+    """The one device whose name (case-insensitive) or MAC is ``wanted``; None if no or many."""
+    key = wanted.strip().lower()
+    matches = [
+        device
+        for devices in categorized.values()
+        for device in devices
+        if key in (str(device['name']).lower(), str(device['mac']).lower())
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _reported_version(client: UnifiApiClient, site: str, mac: str) -> str | None:
+    """The firmware version the controller reports for ``mac``; None when it cannot say."""
+    try:
+        devices = (client.get_devices(site) or {}).get('data', [])
+    except Exception:
+        return None
+    for device in devices:
+        if str(device.get('mac', '')).lower() == mac.lower():
+            return device.get('version') or None
+    return None
+
+
+@inventory_app.command('push-firmware')
+def push_firmware(
+    ctx: typer.Context,
+    device: str = typer.Option(
+        ...,
+        '--device',
+        '-D',
+        help='Name or MAC address of the one device to upgrade',
+    ),
+    config: Optional[str] = typer.Option(
+        None,
+        '--config',
+        '-c',
+        help='Path to .env config file',
+    ),
+    apply: bool = typer.Option(
+        False,
+        '--apply',
+        help='Download, serve and trigger the upgrade; asks for confirmation unless --force',
+    ),
+    force: bool = typer.Option(
+        False,
+        '--force',
+        '-y',
+        help='Skip the confirmation prompt (only with --apply)',
+    ),
+    bind: Optional[str] = typer.Option(
+        None,
+        '--bind',
+        help='Local address to serve the image on (default: the interface that routes to the device)',
+    ),
+    port: int = typer.Option(
+        0,
+        '--port',
+        min=0,
+        max=65535,
+        help='Local port to serve the image on (default: any free port)',
+    ),
+    timeout: int = typer.Option(
+        firmware_push.DEFAULT_WAIT_SECONDS,
+        '--timeout',
+        min=30,
+        help='Seconds to wait for the device to report the new version',
+    ),
+):
+    """📤 Upgrade one device from an image served by this host.
+
+    For a device that will not upgrade the normal way: it enters upgrade mode, then reboots
+    on its old firmware (seen on the USW Flex Mini, whose bootloader cannot fetch from
+    Ubiquiti's CDN). This downloads the image the controller offers, checks its MD5, serves
+    it over HTTP from this host, and sends the controller's custom-upgrade command with that
+    URL. The server stops when the device reports the new version or the timeout passes.
+
+    The device must be able to reach this host over HTTP, and this host needs internet
+    access for the download. Previews unless --apply is given.
+
+    ⚠️  WARNING: the device reboots.
+
+    Examples:
+        # Preview: the device, the image and the URL it would be served from
+        unifi-mapper inventory push-firmware --device "USW Flex Mini"
+
+        # Push it, after confirming
+        unifi-mapper inventory push-firmware --device "USW Flex Mini" --apply
+    """
+    if force and not apply:
+        console.print(
+            '[yellow]--force without --apply has no effect: previewing. '
+            'Add --apply to push the firmware.[/yellow]'
+        )
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn('[progress.description]{task.description}'),
+        console=console,
+        transient=True,
+    ) as progress:
+        progress.add_task('Connecting to UniFi controller...', total=None)
+        client, site = get_api_client(_config_from_root(ctx, config))
+        progress.add_task('Fetching devices...', total=None)
+        categorized = fetch_and_categorize_devices(client, site)
+
+    def fail(message: str) -> typer.Exit:
+        console.print(f'[red]{escape(message)}[/red]')
+        client.logout()
+        return typer.Exit(code=1)
+
+    target = _find_device(categorized, device)
+    if target is None:
+        raise fail(f'No single device is named, or has the MAC, {device!r}')
+    new_version = target['upgrade_to_firmware']
+    if not target['upgradable'] or not new_version:
+        console.print(
+            f'[green]✅ {escape(str(target["name"]))} has no firmware update available[/green]'
+        )
+        client.logout()
+        return
+
+    try:
+        image = firmware_push.find_firmware_image(client, site, target['model'], new_version)
+        bind_ip = bind or firmware_push.local_address_for(str(target['ip']))
+    except firmware_push.FirmwarePushError as error:
+        raise fail(str(error)) from error
+
+    console.print(
+        Panel.fit(
+            f'[bold]Firmware Push Plan[/bold]\n'
+            f'Device: {escape(str(target["name"]))} ({target["model"]}, {target["ip"]})\n'
+            f'Version: {target["version"]} → {new_version}\n'
+            f'Image: {escape(image.url)}\n'
+            f'MD5: {image.md5}\n'
+            f'Served from: http://{bind_ip}:{port or "<free port>"}/\n'
+            f'Mode: {"LIVE" if apply else "PREVIEW"}',
+            border_style='red' if apply else 'yellow',
+        )
+    )
+
+    if not apply:
+        console.print(
+            '[yellow]Preview only: no changes were made. '
+            'Add --apply to push the firmware.[/yellow]'
+        )
+        client.logout()
+        return
+
+    if not force:
+        console.print('[bold red]⚠️  WARNING: the device will reboot![/bold red]')
+        if not typer.confirm(f'Push {new_version} to {target["name"]}?', default=False):
+            console.print('[yellow]Push cancelled[/yellow]')
+            client.logout()
+            return
+
+    try:
+        with tempfile.TemporaryDirectory(prefix='unifi-firmware-') as workdir:
+            console.print('Downloading the image...')
+            path = firmware_push.download_firmware(image, Path(workdir))
+            console.print(f'  [green]✓ {path.stat().st_size} bytes, MD5 verified[/green]')
+            with firmware_push.serve_firmware(path, bind_ip, port) as server:
+                console.print(f'Serving it at {server.url}')
+                if not firmware_push.trigger_external_upgrade(
+                    client, site, target['mac'], server.url
+                ):
+                    raise firmware_push.FirmwarePushError(
+                        'the controller did not accept the custom-upgrade command'
+                    )
+                console.print('  [green]✓ Upgrade triggered[/green]')
+                console.print(f'Waiting up to {timeout}s for {new_version}...')
+                outcome = firmware_push.wait_for_version(
+                    lambda: _reported_version(client, site, target['mac']), new_version, timeout
+                )
+                fetched = target['ip'] in server.fetched_by
+    except firmware_push.FirmwarePushError as error:
+        raise fail(str(error)) from error
+
+    if outcome.upgraded:
+        console.print(
+            f'[green]✅ {escape(str(target["name"]))} now runs {outcome.version}[/green]'
+        )
+        client.logout()
+        return
+    if fetched:
+        raise fail(
+            f'{target["name"]} fetched the image but still reports '
+            f'{outcome.version or "no version"} after {timeout}s: it may still be flashing, '
+            f'or it rejected the image'
+        )
+    raise fail(
+        f'{target["name"]} never fetched the image from {bind_ip} in {timeout}s: check that '
+        f'the device can reach this host over HTTP (host firewall, VLAN rules)'
+    )
 
 
 def _print_version_and_exit(value: bool) -> None:

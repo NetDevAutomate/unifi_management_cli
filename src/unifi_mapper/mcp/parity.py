@@ -43,6 +43,7 @@ CLI_ONLY: dict[str, str] = {
     # Writers: the CLI's plan -> review -> apply flow, never over MCP (issue 019).
     'stp rollback': 'writer: applies a saved rollback plan to the controller',
     'inventory update-firmware': 'writer: triggers firmware upgrades (preview by default)',
+    'inventory push-firmware': 'writer: upgrades one device from an image served by this host',
     'ports refresh': 'writer: renames switch ports from live LLDP and client data',
     'vlan-traffic sample': 'writer: an SSH collector that appends to the local store',
     'vlan-traffic rollup': 'writer: rolls the local store up offline',

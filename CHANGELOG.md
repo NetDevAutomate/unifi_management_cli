@@ -7,6 +7,15 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Added
 
+- `inventory push-firmware --device NAME|MAC` upgrades one device from an image this host
+  serves, for a device that enters upgrade mode and reboots on its old firmware because it
+  cannot fetch its image from Ubiquiti's CDN (seen on a USW Flex Mini going from 2.1.0 to
+  2.1.6). It reads the image URL and MD5 the controller publishes, downloads and MD5-checks
+  the image, serves that one file over HTTP on the interface that routes to the device,
+  sends the controller's `upgrade-external` command and waits for the device to report the
+  new version. It previews by default; `--apply` pushes after a confirmation `--force`
+  skips. Exit 1 says whether the device never fetched the image or fetched it and did not
+  upgrade. CLI only: it writes, so it has no MCP tool.
 - `radio auto-channel` and the MCP tool `optimize_radio_channels` explain every
   recommendation: a **Why** column (CLI, `--no-explain` hides it; `rationale.summary` plus
   the candidate scores over MCP and in the markdown report) gives the winning channel's

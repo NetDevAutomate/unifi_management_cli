@@ -1116,6 +1116,20 @@ uv run unifi-mapper inventory update-firmware --filter switch --force --delay 60
 uv run unifi-mapper inventory update-firmware --filter switch --no-wait
 ```
 
+**Push firmware to a device that will not upgrade**
+
+```bash
+# Preview: the device, the image the controller offers and the URL it would be served from
+uv run unifi-mapper inventory push-firmware --device "USW Flex Mini"
+
+# Push it (interactive confirmation; the device reboots)
+uv run unifi-mapper inventory push-firmware --device "USW Flex Mini" --apply
+
+# By MAC address, serving on a chosen address and port, waiting up to 10 minutes
+uv run unifi-mapper inventory push-firmware --device 02:00:00:00:00:09 \
+  --bind 192.0.2.12 --port 8000 --timeout 600 --apply --force
+```
+
 **Save inventory to a markdown report**
 
 ```bash
@@ -1142,6 +1156,77 @@ flowchart TD
     M --> N[inventory check-updates - confirm]
     N --> O([Fleet up to date])
 ```
+
+### Firmware push for a device that will not upgrade
+
+**The symptom.** `inventory update-firmware --apply` reports *Upgrade triggered successfully*
+and the UniFi console shows the device upgrading. About half a minute later the device is
+back online on its old firmware, still offering the upgrade, and the controller's system log
+has no entry for the attempt. Repeating it gives the same result.
+
+**Where it was seen.** A USW Flex Mini (`USMINI`) going from 2.1.0.744 to 2.1.6.762. The
+controller tells this model to fetch its image from Ubiquiti's CDN over plain HTTP, and the
+fetch is made by the device's bootloader, as an HTTP/1.0 request. The same URL downloaded
+correctly from a computer on the same network, so DNS, routing and the firewall were not at
+fault. Sent as HTTP/1.0 without a `Host` header, a request for that URL gets HTTP 403 from the
+CDN; whether the bootloader's request is that request was not captured, so treat it as the
+likely cause, not a proven one. What is proven is the fix: served the same image from a host
+on its own network, the device upgraded first time.
+
+**What `inventory push-firmware` does.**
+
+1. Finds the device by name or MAC address and reads the version the controller offers it.
+2. Asks the controller for the image it publishes for that model and version (URL and MD5).
+   No failed attempt is needed to learn the URL.
+3. Shows the plan and stops, unless `--apply` is given (then asks for confirmation unless
+   `--force` is given).
+4. Downloads the image into a temporary directory with a fresh HTTP session, so the
+   controller's credentials never go to the CDN, and checks the MD5. A mismatch stops the
+   run before anything is served.
+5. Serves that one file over HTTP on the address that routes to the device. Every other
+   path answers 404.
+6. Sends the controller's custom-upgrade command (`upgrade-external`) with that URL.
+7. Polls the controller until the device reports the new version, or `--timeout` seconds
+   pass, then stops the server and removes the download.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant CLI as push-firmware (this host)
+    participant C as UniFi controller
+    participant CDN as Ubiquiti CDN
+    participant D as Device
+
+    CLI->>C: list devices
+    C-->>CLI: device, current and offered version
+    CLI->>C: cmd/firmware list-available
+    C-->>CLI: image URL and MD5
+    Note over CLI: preview ends here without --apply
+    CLI->>CDN: GET image (HTTPS, no controller credentials)
+    CDN-->>CLI: image
+    Note over CLI: MD5 checked, one-file HTTP server started
+    CLI->>C: cmd/devmgr upgrade-external (URL on this host)
+    C->>D: upgrade from that URL
+    D->>CLI: GET image (HTTP)
+    CLI-->>D: image
+    Note over D: flashes and reboots
+    loop until the new version or the timeout
+        CLI->>C: list devices
+        C-->>CLI: reported version
+    end
+    Note over CLI: server stopped, download removed
+```
+
+**Requirements.** The device must be able to open an HTTP connection to this host (same
+network, or a firewall rule that allows it, and no host firewall in the way), and this host
+needs internet access for the download.
+
+**Reading a failure.** The command exits 1 and says which of the two it was:
+
+| Message | Meaning | Next step |
+|---------|---------|-----------|
+| `never fetched the image from <address>` | The device did not reach this host | Check the host firewall and VLAN rules; try `--bind` with an address on the device's network |
+| `fetched the image but still reports <old version>` | The device downloaded the image and did not come up on it | Wait and run `inventory check-updates` (it may still be flashing); if it stays, the device rejected the image: factory-reset it, then contact Ubiquiti support |
 
 ### Expected Output (inventory list with upgrade)
 
@@ -1176,6 +1261,7 @@ Run 'unifi-mapper inventory update-firmware' to upgrade devices
 |---------|-------|-----|
 | `update-firmware` fails for all devices | API endpoint changed | Upgrade UniFi Network Application to 10.0.162+ |
 | Device shows `Upgrade Available` but upgrade fails | Device offline or busy | Wait for device to finish any ongoing operation |
+| Device enters upgrade mode, then reboots on its old firmware every time | The device cannot fetch its image from Ubiquiti's CDN (seen on the USW Flex Mini) | `inventory push-firmware --device NAME --apply` (see [Firmware push](#firmware-push-for-a-device-that-will-not-upgrade)) |
 | `--filter` not recognised | Wrong type alias | Use: `all`, `switch`, `ap`, `firewall`, `other` |
 
 ---
