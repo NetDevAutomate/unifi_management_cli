@@ -10,11 +10,12 @@ the four tools that would change it are refused over MCP (see
 [Control boundary](#mcp-control-boundary)); those changes go through the `unifi-mapper` `stp`
 and `radio` commands, which preview by default and write only when told
 (`stp apply --plan … --no-dry-run`, `stp optimize --apply`, `radio optimize --apply`,
-`radio restore --apply`, `inventory update-firmware --apply`, and every `discover` entry point
-with `--apply`). The fourth, `apply_port_plan`, is registered only when the operator opts in
-and asks the human to confirm before it writes (see [Port writes](#port-writes-opt-in)). Four
-more tools, which run `ping`, `traceroute` or `nslookup` on the gateway over SSH, are held back
-unless the operator opts in (see [Active probes](#active-probes-opt-in)).
+`radio restore --apply`, `inventory update-firmware --apply`,
+`inventory push-firmware --apply`, and every `discover` entry point with `--apply`). The
+fourth, `apply_port_plan`, is registered only when the operator opts in and asks the human to
+confirm before it writes (see [Port writes](#port-writes-opt-in)). Four more tools, which run
+`ping`, `traceroute` or `nslookup` on the gateway over SSH, are held back unless the operator
+opts in (see [Active probes](#active-probes-opt-in)).
 The [MCP standards review](MCP_STANDARDS_REVIEW.md) audits the server against the MCP
 specification and SDK guidance, and lists the decisions still open.
 

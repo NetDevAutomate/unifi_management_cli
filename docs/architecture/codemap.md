@@ -412,7 +412,7 @@ AsyncClient --> Errors
 
 ### 5.2 `typer_cli.py`
 
-**Purpose.** The `unifi-mapper` console script: a Typer + Rich CLI over the port-mapping logic and the analysis packages. Registers the top-level commands (`discover`, `diagram`, `verify`, `capabilities`, `version`, `install-completions`) and the `find`, `analyze`, `diagnose`, `inventory`, `stp`, `radio`, `ports`, `controller`, `backup`, `gateway`, `vlan-traffic`, `routeros` and `migrate` (with its `home-vlan` subgroup; the `migrate/` package, issue 111) groups, 116 commands in all.
+**Purpose.** The `unifi-mapper` console script: a Typer + Rich CLI over the port-mapping logic and the analysis packages. Registers the top-level commands (`discover`, `diagram`, `verify`, `capabilities`, `version`, `install-completions`) and the `find`, `analyze`, `diagnose`, `inventory`, `stp`, `radio`, `ports`, `controller`, `backup`, `gateway`, `vlan-traffic`, `routeros` and `migrate` (with its `home-vlan` subgroup; the `migrate/` package, issue 111) groups, 117 commands in all.
 
 **Key objects.**
 
@@ -428,7 +428,7 @@ AsyncClient --> Errors
 
 ### 5.3 `network_cli.py` and `inventory_cli.py`
 
-**Purpose.** `network_cli.py` is the argparse entry point for the `unifi-network-toolkit` console script (`analyze`, `diagnose`, `find`, `discover`, `install-completions`); its `discover` writes port names unless `--dry-run` is given (issue 015). `inventory_cli.py` provides the Typer subapp `inventory_app` (`list`, `check-updates`, `firmware-skew`, `update-firmware`), mounted as `unifi-mapper inventory` and run on its own as `unifi-inventory`. Each inventory command takes its own `--config` and ignores the root one ([issue 043](../issues/043-inventory-ignores-the-root-config.md)).
+**Purpose.** `network_cli.py` is the argparse entry point for the `unifi-network-toolkit` console script (`analyze`, `diagnose`, `find`, `discover`, `install-completions`); its `discover` writes port names unless `--dry-run` is given (issue 015). `inventory_cli.py` provides the Typer subapp `inventory_app` (`list`, `check-updates`, `firmware-skew`, `update-firmware`, `push-firmware`), mounted as `unifi-mapper inventory` and run on its own as `unifi-inventory`. `push-firmware` upgrades one device from an image this host serves; its steps (find the controller's published image, download and MD5-check it, serve the one file, send `upgrade-external`, wait for the new version) are in `firmware_push.py`. Each inventory command takes its own `--config` and ignores the root one ([issue 043](../issues/043-inventory-ignores-the-root-config.md)).
 
 `toolkit_adapters.py` (`ToolkitAdapter`) gives the toolkit synchronous versions of three tools (`find_device_sync`, `analyze_link_quality_sync`, `network_health_check_sync`) over its `EnhancedUnifiApiClient`.
 

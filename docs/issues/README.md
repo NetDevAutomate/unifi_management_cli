@@ -129,3 +129,4 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [111](111-home-network-vlan-migration-tool.md) | A plan, verify, apply tool for moving the default network onto a tagged VLAN (CLI only) | open |
 | [112](112-get-device-details-reads-stat-device-by-id-which-network-11-refuses.md) | `get_device_details` reads `stat/device/{_id}`, which Network 11 refuses (400) for every device; callers without a fallback get no record | open, decision needed |
 | [113](113-stat-sta-on-network-11-has-no-ip-so-a-wired-client-reads-no-address.md) | On Network 11 `stat/sta` has no `ip` for a connected wired client (only `last_ip`), so `inspect_switch_port` reports no address | open |
+| [114](114-device-tags-plan-show-apply-audit.md) | Device tags: a planned taxonomy, saved as a file, shown in colour, applied idempotently and audited (design only, nothing built) | open, decision needed |

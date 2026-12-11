@@ -961,6 +961,21 @@ uv run unifi-mapper --verify-updates --connected-devices --apply
 4. Verify port names with `--verify-updates`
 5. Check for any auto-resets using multi-read consistency check
 
+**A device that will not upgrade.** If a device enters upgrade mode and comes back on its old
+firmware each time (seen on the USW Flex Mini, which cannot fetch its image from Ubiquiti's
+CDN), serve the image from this host instead:
+
+```bash
+# Preview the device, the image and the URL it would be served from
+uv run unifi-mapper inventory push-firmware --device "USW Flex Mini"
+
+# Download, MD5-check and serve the image, send the custom-upgrade command, wait for the version
+uv run unifi-mapper inventory push-firmware --device "USW Flex Mini" --apply
+```
+
+The device must be able to reach this host over HTTP. The flow and how to read a failure are in
+[Firmware push](../guides/use-cases-and-howto.md#firmware-push-for-a-device-that-will-not-upgrade).
+
 #### Configuration Backup
 
 ```bash

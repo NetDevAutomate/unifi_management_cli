@@ -27,9 +27,9 @@ Read this before pointing it at a production network.
 - **Reads by default.** Every command only reads the controller unless it is one of the few
   that can write (`discover --apply`, `ports refresh --apply`, `stp apply --no-dry-run`,
   `stp rollback --no-dry-run`, `stp optimize --apply`, `radio optimize --apply`,
-  `radio restore --apply`, `inventory update-firmware --apply`). Each of those previews first
-  and needs the explicit flag; the firmware command also asks for confirmation, which only
-  `--force` skips.
+  `radio restore --apply`, `inventory update-firmware --apply`,
+  `inventory push-firmware --apply`). Each of those previews first and needs the explicit
+  flag; the firmware commands also ask for confirmation, which only `--force` skips.
 - **The MCP server never writes** to the controller and never opens SSH. It exposes read-only
   tools only, keeps a call log of tool names and argument *keys* (never values), and strips
   secrets from every result.
@@ -121,7 +121,7 @@ and RouterOS settings.
 
 ## What you can do
 
-116 commands in 13 groups; `unifi-mapper --help` lists them and
+117 commands in 13 groups; `unifi-mapper --help` lists them and
 [docs/reference/cli.md](docs/reference/cli.md) has an example for each. The ones people
 reach for first:
 
