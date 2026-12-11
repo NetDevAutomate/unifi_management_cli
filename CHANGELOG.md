@@ -206,6 +206,14 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Changed
 
+- For maintainers: a privacy gate at commit and at push (`scripts/privacy_gate.py`, hooks
+  `privacy-gate` and `privacy-gate-push`). It refuses an added line that holds a device or
+  client name, or under `tests/` and `scripts/` a MAC address, serial, ID or address, found in
+  the local captures (`reports/*.json`). The tree tests check only the tree as it is now and
+  skip in a git worktree, which has no `reports/`; the push hook reads every commit in the
+  pushed range and each commit message, so a name that a later commit replaced is still
+  found. A worktree reads the main checkout's captures. Without captures the gate warns and
+  passes unless `git config unifi.requireCaptures true` is set.
 - The pre-commit hook revisions are pinned to commit hashes, ruff moves from 0.14.8 to
   0.17.7 (two lambdas reformatted), and `mixed-line-ending` and `ruff-check` are added. A
   `.gitleaks.toml` exempts only the `hashed_secret` lines of `.secrets.baseline` from

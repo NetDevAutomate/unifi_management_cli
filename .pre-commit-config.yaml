@@ -135,8 +135,32 @@ repos:
         files: '\.(ya?ml|j2)$'
         stages: [pre-commit]
 
+  # Privacy gate: refuses a line that adds a device or client name (any file) or a MAC,
+  # serial, ID or address (tests/ and scripts/) found in the local captures, reports/*.json.
+  # - The tree tests in test_docs_consistency.py see only the tree as it is now, and skip
+  #   in a git worktree, which has no reports/. A name committed and replaced later is
+  #   still in the earlier commit, so the push hook reads every commit in the pushed range.
+  # - A worktree reads the main checkout's captures. With no captures the gate warns and
+  #   passes; `git config unifi.requireCaptures true` makes that a failure, for a machine
+  #   that holds captures.
   - repo: local
     hooks:
+      - id: privacy-gate
+        name: privacy gate (staged)
+        entry: uv run python scripts/privacy_gate.py --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
+      - id: privacy-gate-push
+        name: privacy gate (pushed commits)
+        entry: uv run python scripts/privacy_gate.py --pushed
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: pyright
         name: pyright
         entry: uv run pyright src/

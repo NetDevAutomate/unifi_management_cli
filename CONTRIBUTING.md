@@ -18,6 +18,16 @@ The commit and push hooks need `trufflehog` 3.97.6 or newer on `PATH`
 hint when it is missing, so install it before your first commit. Graphviz `dot` is the only
 optional extra (`brew install graphviz`), for PNG and SVG diagrams.
 
+The hooks also run a privacy gate (`scripts/privacy_gate.py`). It refuses a commit, or a push,
+that adds a device or client name, or under `tests/` and `scripts/` a MAC address, serial, ID or
+address, found in your own controller captures (`reports/*.json`, gitignored). The push hook
+reads every commit in the pushed range, because a name that a later commit replaced is still in
+the earlier one. It prints the commit, file and line, never the value. A git worktree reads the
+main checkout's captures. With no captures (a fresh clone) it says so and passes; on a machine
+that holds captures, `git config unifi.requireCaptures true` turns that into a failure, so losing
+the captures cannot switch the gate off without notice. To check a range by hand:
+`uv run python scripts/privacy_gate.py --range origin/main..HEAD`.
+
 ## The gates
 
 `ruff check`, `ruff format --check`, `pyright src/` and `pytest -m "not live" --cov` must all
