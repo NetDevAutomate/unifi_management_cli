@@ -7,6 +7,12 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Added
 
+- `diagnose ap-room AP` (alias `diagnose room`) and the MCP tool `audit_ap_room`: one exact
+  AP's identity, clients, history, attachment, WLANs and dated WAN evidence, with an optional
+  passive follow-up sample and a replacement-model comparison against caller-supplied quote and
+  installation prerequisites. `diagnose compare-rooms` and `compare_ap_rooms` compare two
+  actual APs through shared baseline and follow-up reads. Read-only; no scan, speedtest or
+  probe is started. See `docs/guides/ap-room-audit.md`.
 - `radio auto-channel` and the MCP tool `optimize_radio_channels` explain every
   recommendation: a **Why** column (CLI, `--no-explain` hides it; `rationale.summary` plus
   the candidate scores over MCP and in the markdown report) gives the winning channel's
@@ -24,6 +30,60 @@ The current release is 0.4.0; only the latest release is supported.
   and verified, no other WLAN field may move), then the channel writes in the same run; a
   lock that will not clear stops the run before any radio is written. A dry run with the
   flag only reports what it would clear. The WLAN change is outside the radio snapshot.
+- A contract suite for the ports tools over real MCP stdio (issue 109): `tests/contract/`
+  starts `unifi-mcp` as a subprocess on the direct surface, points it with `UNIFI_CONFIG` at a
+  localhost HTTPS stub serving scrubbed controller recordings (`fixtures/controller/`, pinned by
+  `MANIFEST.sha256`; `scripts/contract_manifest.py --write` regenerates it) and drives
+  `find_mac`, `inspect_switch_port`, `list_port_profiles`, `plan_port_change` and
+  `apply_port_plan` with the real `mcp` client, including the elicitation accept, decline and
+  absent cases, `PLAN_STALE`, `VERIFY_FAILED`, a PUT that fails after the profile POST, and the
+  no-op plan. Every write assertion reads the stub's request log. The recordings keep the
+  distribution that broke the first live run (five VPN networks and two WANs without a VLAN,
+  sparse `port_overrides`); `test_fixtures_are_scrubbed.py` fails on any non-`02:` MAC, any
+  address outside RFC 5737 or loopback, or an operator name. `scripts/
+  capture_controller_fixtures.py` records and scrubs a live controller (GETs only, behind the
+  read-only guard) and refuses to run without `--i-am-on-the-operator-machine`; only its scrub
+  is unit-tested. Marker `contract`; offline; part of the default `pytest` run (~20 s).
+- `UNIFI_PORT_PLAN_DIR` and `UNIFI_PORT_WRITE_AUDIT` move the port-plan store and the write
+  audit file (`~` expanded; blank means the default). Both are read when a store or an apply is
+  built, not at import, so a value from the MCP server's config file applies; the contract suite
+  points a real server at a scratch directory with them.
+- The claim release on a cancelled confirmation is now proven at every layer (pre-live review
+  2026-11-16, B2, server side): `apply_port_plan` with a confirmer that waits on an event and
+  a task cancel; the elicitation confirmer with a context whose answer never arrives; and the
+  stdio contract suite with a client that disconnects while the elicitation is pending, where
+  the `mcp` SDK cancels the in-flight handler as the transport closes. In each the plan is
+  `planned` again, the lock is gone, nothing was written or audited, and the CLI command the
+  operator falls back to still applies it. (The client-side half, a 120 s read deadline that
+  spans the human's answer, is trunk-port's.)
+- One controller write over MCP, behind an opt-in and a human confirmation, decided by the
+  2026-11-15 write-policy council (issue 019, which records the decision; the brief, seats and
+  arbitration are in the `trunk-port` repository at
+  `docs/council/2026-11-15-mcp-write-policy/`). New `ports` category with three tools:
+  `list_port_profiles` (every `rest/portconf` record summarised, with the name the naming
+  standard would give it), `plan_port_change` (reads the switch, computes the whole
+  `port_overrides` array after moving one port to a profile, saves a plan under
+  `~/.local/state/unifi_management_cli/port-plans/` and returns the diff; `writes_local`), and
+  `apply_port_plan(plan_id)`, the plan-bound write. `apply_port_plan` is `mutates: true` and
+  `plan_bound: true` (a new manifest key that requires `mutates`); the catalog never builds it
+  and `execute_tool` refuses it (`PORT_WRITES_DISABLED` off, `PLAN_BOUND_DIRECT_ONLY` on). With
+  `UNIFI_MCP_ALLOW_PORT_WRITES=1` (exactly `1`; any other value stops the server, like
+  `UNIFI_MCP_ALLOW_ACTIVE_PROBES`) it is registered as a real tool on both surfaces, and the
+  server asks the human through MCP elicitation (switch, port, profile, held flag, the
+  whole-array diff, the rollback command) before writing. Gates, in order, each with zero
+  writes: `PLAN_NOT_FOUND`, `PLAN_ALREADY_USED`, `HELD_CONFIG_BLOCKED`, `ELICITATION_UNAVAILABLE`,
+  `APPLY_DECLINED`, `PLAN_STALE`; then one `PUT` on a fresh client built from explicit
+  credentials (never the shared read-only one), a re-read and `VERIFY_FAILED`, a line in
+  `~/.local/state/unifi_management_cli/port-writes.jsonl`, and a saved rollback plan.
+- `UNIFI_HELD_PORTS` (config file): `<switch>:<port>` pairs no plan may change unless made with
+  `allow_held`; the hold is data the gate enforces, not prose.
+- CLI twins sharing the plan store: `ports profiles`, `ports plan SWITCH PORT (--profile ID |
+  --native NET --tagged NET,NET) [--allow-held]`, `ports apply --plan ID [--yes]` (prints the
+  summary and asks; exit 3 when declined or when stdin is not a terminal and `--yes` was not
+  given) and `ports plans [list|show ID]`. The CLI is the recovery path when a port change cuts
+  the agent's own connection.
+- `unifi-mcp --check` reports `port_writes`; the server logs at start whether `apply_port_plan`
+  is registered; the server instructions name the exception.
 
 ### Fixed
 
@@ -40,6 +100,86 @@ The current release is 0.4.0; only the latest release is supported.
   `stat/event` (404) and `list/alarm` (400 `api.err.InvalidObject`), such as Network 11, both
   sources report `unavailable` and no longer fill `errors` on every call. Other failures of
   those endpoints are still `error`. (Issue 103.)
+- A trunk profile `plan_port_change` creates keeps the link settings of the profile the port
+  runs today (pre-live review 2026-11-16, S1). The port's current profile is read through its
+  override's `portconf_id`, else the port table's; when it pins a speed (`autoneg: false`)
+  the new payload carries the same `speed` and `autoneg`, and its `poe_mode` is copied too;
+  otherwise the defaults (autoneg) stand. Previously a port pinned at 2.5 Gbps came back
+  autoneg, which reconfigures the PHY, bounces the link, and loses a pin that may exist
+  because autoneg with that partner misbehaved. Because the name is deterministic by VLAN
+  content, a pinned trunk gets a distinct one: `trunk-<native>-n<vid>-t<vids>-<speed>`
+  (`trunk-home-lan-n1-t10-20-255-2500`), so an autoneg and a 2500-pinned variant coexist and a
+  rerun still reuses its own; the suffix-free form is unchanged, and `list_port_profiles`'s
+  `standard_name` carries the suffix for a pinned profile. The plan's notes (and so the
+  elicitation message and the CLI summary) say which networks the new profile carries and
+  `keeps 2.5 Gbps pinned` or `autoneg`. The first creator's PoE mode wins for a reused name.
+  `trunk-port`'s `naming.py` mirrors this algorithm and needs the same suffix rule.
+- The confirmation a human reads before a port write names profiles, not ids (pre-live
+  review 2026-11-16, S3). The plan now stores `profile_names` (every `portconf_id` in its
+  diff resolved to a name at plan time) and `carries` (the target profile's native network,
+  tagged networks by name and VLAN, and `keeps 2.5 Gbps pinned` or `autoneg`), so the
+  elicitation message, the CLI's `ports plan`/`ports apply`/`ports plans show` tables and the
+  `plan_port_change` result (`changes`, `carries`, `profile_names`) read `port 1: profile
+  'Trunk VLAN 1 Home 2.5 Gbps' -> <new: trunk-home-lan-n1-t10-20-255-2500>` and `Carries:
+  native Home LAN (1); tagged CCTV (10), IoT (20), Management (255); keeps 2.5 Gbps pinned`
+  instead of two 24-hex ids and `__new_profile__`. An id the plan could not resolve is still
+  shown, labelled `profile <id>`. A rollback plan inherits the names and is titled with the
+  profile it restores. `NEW_PROFILE_PLACEHOLDER` now lives in `ports.plan` (re-exported from
+  `ports.profiles`).
+- No failure leaves a port plan locked in `applying` (pre-live review 2026-11-16, S7). A
+  profile `POST rest/portconf` answered without an `_id` raised `VERIFY_FAILED`, which the
+  apply treated as "already recorded" and re-raised without marking the plan or writing an
+  audit line: the plan stayed `applying` with its lock, an orphan profile may have existed, and
+  nothing said so. It is now `PROFILE_CREATE_UNVERIFIED` (the message names the profile; the
+  port is never assigned a profile the apply cannot name), and every exception path out of the
+  apply after the human says yes, a controller error, a failing write-client factory, a bug, a
+  cancelled task or an interrupt (`BaseException`), marks the plan `failed` with an audit line
+  and removes the lock; a gate that settled the plan itself (`PLAN_STALE`, `VERIFY_FAILED`) is
+  not re-marked. An exception the confirmer raises still releases the plan (`planned`).
+  `PortPlanStore.mark` removes the lock even when writing the final status fails. A
+  parametrised test drives thirteen failure knobs of the test site (POST 500, no id, empty,
+  timeout; PUT 400, no change, timeout, interrupt; a re-read that times out or fails after the
+  PUT landed; a stale device; a confirmer that raises; a client factory that raises) and
+  asserts no `.applying` file remains and the status is terminal or `planned` after each.
+- Both controller clients build their base URL from one `Credentials.scheme` (issue 110):
+  `from_env` keeps the `UNIFI_URL` scheme (`https` for a bare `UNIFI_HOST`), and the default
+  port follows it (`http://x` is `http://x:80`). The sync port-diagnostics client's own rule
+  (http when the port is 80) is gone, so `UNIFI_URL=http://...` reaches a plain-HTTP controller
+  from every tool, and a bare host on port 80 is HTTPS for all of them. Keychain and 1Password
+  credentials exported to the environment now include `UNIFI_URL`, so the scheme survives.
+- `apply_port_plan` treats a lost PUT response as "may have landed", not as a failure: when
+  the request left and no answer came back (`CONTROLLER_UNREACHABLE` from the client, or any
+  exception that is not a `ToolError`) the device is re-read once; if its overrides match the
+  plan the write landed, the plan is `applied` and the result and audit line carry
+  `put_response_lost: true`; otherwise the plan is `failed` and recorded as before. An HTTP
+  error is a definite answer and is not re-read. The write audit's `requests` now records the
+  PUT when it is sent rather than when it is answered, so a refused or lost PUT shows there
+  too. Council 2026-11-15, Q1.7.
+- `apply_port_plan` claims the plan atomically before asking the human (`PlanStatus.APPLYING`
+  and an `<id>.applying` lock created with `O_CREAT | O_EXCL`), so two concurrent applies of
+  one plan, from two agent sessions or an agent and the CLI, ask once and write once; the
+  second is refused with `PLAN_ALREADY_USED` and the lock path in the suggestion. A refusal at
+  the held or confirmation gate releases the claim (`planned` again, lock removed) so the CLI
+  command the refusal names still works; from the stale check on the final status stands and
+  the lock is removed with it. Council 2026-11-15, Q1.4.
+- `apply_port_plan` saves the rollback plan after the gates pass and before the PUT, with a
+  created profile's real id pinned in place of the placeholder, so a write that lands but
+  fails to verify (or whose response is lost) still has an undo, and the rollback of a
+  profile-creating plan applies. Previously the rollback was written only after a verified
+  success and would have carried `__new_profile__`. An error after requests were sent now
+  records `created_profile_id` (an orphan if the PUT failed) and `rollback_plan_id` in the
+  write audit. A plan whose diff is empty is consumed without asking or writing (`applied:
+  false, noop: true`): a whole-array PUT provisions the switch even when nothing changes.
+  `resolve_network` matches a VLAN id only among switched networks
+  (`corporate`, `vlan-only`, `guest`): live, five VPN-server networks read as VLAN 1 and
+  made `'1'` ambiguous. Found by the 2026-11-15 test-and-docs review council
+  (`trunk-port` repo, `docs/council/2026-11-15-test-and-docs-review/`).
+
+### Changed
+
+- The MCP control boundary now reads "no write over MCP, with one plan-bound exception";
+  `search_tools`, `get_tool_info` and the guide's index show `apply_port_plan` as mutating.
+  Registered tools: 104 in 9 categories (89 on the direct surface, 90 with port writes on).
 
 ## [0.4.0] - 2026-10-15
 

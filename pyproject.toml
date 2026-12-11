@@ -154,6 +154,7 @@ markers = [
     "asyncio: marks tests that use asyncio",
     "network: marks tests that need network access (skipped unless --run-slow or UNIFI_RUN_SLOW=1)",
     "credential_chain: marks tests that exercise the credential fallback chain",
+    "contract: the ports tools over real MCP stdio against a localhost stub controller (issue 109); offline, runs by default",
 ]
 
 [tool.coverage.run]

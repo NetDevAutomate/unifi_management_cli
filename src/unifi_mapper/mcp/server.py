@@ -18,6 +18,12 @@ The gateway SSH probes (``active_probe: true`` in the manifests, issue 092) are 
 from both surfaces and refused with ``ACTIVE_PROBES_DISABLED`` unless the server starts with
 ``UNIFI_MCP_ALLOW_ACTIVE_PROBES=1``, read once at start like ``UNIFI_MCP_TOOL_SURFACE``.
 
+One controller write exists (write-policy council 2026-11-15, issue 019): ``apply_port_plan``,
+``plan_bound: true`` in its manifest. It is a real tool on both surfaces only when the server
+starts with ``UNIFI_MCP_ALLOW_PORT_WRITES=1``; the server asks the human through elicitation
+before writing. ``execute_tool`` never runs it: ``PORT_WRITES_DISABLED`` when the opt-in is
+off, ``PLAN_BOUND_DIRECT_ONLY`` when it is on.
+
 Launch it with the ``unifi-mcp`` console script, for example
 ``uvx --from <path-or-git-url> unifi-mcp`` or after ``uv tool install <path>``.
 
@@ -32,6 +38,7 @@ import anyio
 import anyio.to_thread
 import argparse
 import functools
+import importlib
 import importlib.metadata
 import json
 import os
@@ -42,27 +49,40 @@ from .call_audit import CallAuditLog, env_switch
 from .catalog import ToolCatalog, annotations_for
 from .config import (
     ACTIVE_PROBES_ENV,
+    PORT_WRITES_ENV,
     ActiveProbesSettingError,
     ConfigFileError,
+    PortWritesSettingError,
     ResolvedConfig,
     ServerSettings,
     active_probes_allowed,
     load_server_settings,
+    port_writes_allowed,
     resolve_mcp_config,
 )
 from .registry import ToolMetadata, ToolRegistry
-from .runner import ERRORS_SET_IS_ERROR, ExecuteResult, ToolRunner, envelope_text, error_envelope
+from .runner import (
+    ERRORS_SET_IS_ERROR,
+    TOOL_FAILED,
+    ExecuteResult,
+    ToolRunner,
+    envelope_text,
+    error_envelope,
+)
 from collections.abc import AsyncIterator
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass
 from loguru import logger
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError as FastMCPToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from mcp.types import Tool as MCPTool
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 from unifi_mapper.core.utils.client import SharedControllerClient, use_shared_controller_client
+from unifi_mapper.core.utils.errors import ToolError
 from unifi_mapper.core.utils.readonly import configure_request_audit
+from unifi_mapper.core.utils.redact import redact_text
 from unifi_mapper.diagnostics import port_diagnostics_tools as _sync_tools
 
 
@@ -73,6 +93,11 @@ SURFACE_ENV = 'UNIFI_MCP_TOOL_SURFACE'
 SHUTDOWN_TIMEOUT_S = 3.0
 # execute_tool's refusal of an active probe while UNIFI_MCP_ALLOW_ACTIVE_PROBES is not 1.
 ACTIVE_PROBES_DISABLED = 'ACTIVE_PROBES_DISABLED'
+# The plan-bound write while UNIFI_MCP_ALLOW_PORT_WRITES is not 1: not registered, refused.
+PORT_WRITES_DISABLED = 'PORT_WRITES_DISABLED'
+# execute_tool's refusal of the plan-bound write when it IS registered: elicitation needs the
+# request context of the tool's own call, so only the real tool may run it.
+PLAN_BOUND_DIRECT_ONLY = 'PLAN_BOUND_DIRECT_ONLY'
 # An active probe's description begins "Runs <command> on the gateway over SSH: " (issue 092).
 PROBE_DESCRIPTION = re.compile(r'Runs (?P<command>\S+) on the gateway over SSH: ')
 
@@ -153,6 +178,7 @@ async def lifespan(server: FastMCP[Any]) -> AsyncIterator[AppState]:
     config = resolve_mcp_config(_config_path)
     settings = current_settings()
     log_active_probes(get_registry())
+    log_port_writes(settings)
     shared = SharedControllerClient()
     original_stdout = sys.stdout
     _active_config = config
@@ -230,6 +256,87 @@ def get_registry() -> ToolRegistry:
     return _registry
 
 
+def port_writes_enabled() -> bool:
+    """Return whether ``apply_port_plan`` is registered as a real tool (issue 019).
+
+    From the loaded settings when ``main()`` has set them, else from the environment, where
+    an invalid value counts as off (``main()`` refuses to start on one).
+    """
+    return _settings.port_writes if _settings is not None else port_writes_allowed()
+
+
+def plan_bound_tools(registry: ToolRegistry) -> dict[str, ToolMetadata]:
+    """Return the ``plan_bound: true`` entries by name (``apply_port_plan`` today).
+
+    Args:
+        registry: The server's registry.
+
+    Returns:
+        Name -> metadata.
+    """
+    return {
+        name: meta
+        for names in registry.get_categories().values()
+        for name in names
+        if (meta := registry.get_metadata(name)) is not None and meta.plan_bound
+    }
+
+
+def log_port_writes(settings: ServerSettings) -> None:
+    """Log, once at start, whether the plan-bound write tool is registered.
+
+    Off (the default): one INFO line naming the variable. On: one WARNING, since the tool
+    writes to the controller once the human confirms.
+
+    Args:
+        settings: The server's validated settings.
+    """
+    names = ', '.join(sorted(plan_bound_tools(get_registry()))) or 'apply_port_plan'
+    if settings.port_writes:
+        logger.warning(
+            '{}=1: {} is registered; it writes one port profile change to the controller '
+            'after the human confirms through elicitation',
+            PORT_WRITES_ENV,
+            names,
+        )
+    else:
+        logger.info(
+            '{} is not registered (port writes off); set {}=1 to register it',
+            names,
+            PORT_WRITES_ENV,
+        )
+
+
+def port_writes_refusal(meta: ToolMetadata, params: dict[str, Any] | None) -> tuple[str, str, str]:
+    """Return ``(code, message, suggestion)`` for a plan-bound tool named by execute_tool.
+
+    Args:
+        meta: The plan-bound tool's metadata.
+        params: The call's arguments; a ``plan_id`` is echoed into the CLI command.
+
+    Returns:
+        ``PORT_WRITES_DISABLED`` while the opt-in is off, else ``PLAN_BOUND_DIRECT_ONLY``.
+    """
+    plan_id = (params or {}).get('plan_id')
+    plan_ref = plan_id if isinstance(plan_id, str) and plan_id else '<plan id>'
+    cli = f'unifi-mapper {meta.cli} --plan {plan_ref}' if meta.cli else 'the unifi-mapper CLI'
+    if not port_writes_enabled():
+        return (
+            PORT_WRITES_DISABLED,
+            f'{meta.name} writes to the controller; port writes are off ({PORT_WRITES_ENV} '
+            'is not 1), so the tool is not registered',
+            f'Apply the plan from a terminal with `{cli}`, or start the MCP server with '
+            f'{PORT_WRITES_ENV}=1 so {meta.name} is listed as a tool that asks you to confirm.',
+        )
+    return (
+        PLAN_BOUND_DIRECT_ONLY,
+        f'{meta.name} is plan-bound: the human confirms through elicitation inside the '
+        "tool's own call, which execute_tool cannot carry",
+        f'Call the {meta.name} tool directly with the same plan_id, or apply it from a '
+        f'terminal with `{cli}`.',
+    )
+
+
 def probe_command(meta: ToolMetadata) -> str:
     """Return the program an active probe runs on the gateway, from its description.
 
@@ -298,6 +405,50 @@ def active_probes_disabled(meta: ToolMetadata) -> tuple[str, str]:
     return message, suggestion
 
 
+def _refusal_result(
+    code: str, message: str, suggestion: str, surface: Literal['execute_tool', 'direct']
+) -> CallToolResult:
+    """Package a refusal: the JSON envelope for execute_tool, one error text for direct."""
+    if surface == 'execute_tool':
+        envelope = error_envelope(code, message, suggestion)
+        return CallToolResult(
+            content=[TextContent(type='text', text=envelope_text(envelope))],
+            structuredContent=envelope,
+            isError=ERRORS_SET_IS_ERROR,
+        )
+    text = f'[{code}] {message} — {suggestion}'
+    return CallToolResult(content=[TextContent(type='text', text=text)], isError=True)
+
+
+async def _log_outcome(
+    name: str,
+    meta: ToolMetadata,
+    params: dict[str, Any] | None,
+    surface: str,
+    started: float,
+    outcome: str,
+) -> None:
+    """Write one call-log line for a call the runner did not handle (a refusal, a real tool)."""
+    audit = get_runner().call_audit
+    if audit is None or not audit.enabled:
+        return
+    record = functools.partial(
+        audit.record,
+        tool=name,
+        registered=True,  # a manifest name, not client text
+        surface=surface,
+        arg_keys=list(params or {}),
+        known_keys=frozenset(meta.parameters),
+        duration_ms=(time.monotonic() - started) * 1000,
+        outcome=outcome,
+    )
+    try:
+        with anyio.CancelScope(shield=True):
+            await anyio.to_thread.run_sync(record)
+    except Exception:  # noqa: BLE001 - logging a call never changes its result
+        logger.warning('MCP call log: the line for {} was not written', name)
+
+
 async def refuse_held_probe(
     name: str, params: dict[str, Any] | None, surface: Literal['execute_tool', 'direct']
 ) -> CallToolResult | None:
@@ -319,33 +470,38 @@ async def refuse_held_probe(
         return None
     started = time.monotonic()
     message, suggestion = active_probes_disabled(meta)
-    if surface == 'execute_tool':
-        envelope = error_envelope(ACTIVE_PROBES_DISABLED, message, suggestion)
-        result = CallToolResult(
-            content=[TextContent(type='text', text=envelope_text(envelope))],
-            structuredContent=envelope,
-            isError=ERRORS_SET_IS_ERROR,
-        )
-    else:
-        text = f'[{ACTIVE_PROBES_DISABLED}] {message} — {suggestion}'
-        result = CallToolResult(content=[TextContent(type='text', text=text)], isError=True)
-    audit = get_runner().call_audit
-    if audit is not None and audit.enabled:
-        record = functools.partial(
-            audit.record,
-            tool=name,
-            registered=True,  # a manifest name, not client text
-            surface=surface,
-            arg_keys=list(params or {}),
-            known_keys=frozenset(meta.parameters),
-            duration_ms=(time.monotonic() - started) * 1000,
-            outcome=ACTIVE_PROBES_DISABLED,
-        )
-        try:
-            with anyio.CancelScope(shield=True):
-                await anyio.to_thread.run_sync(record)
-        except Exception:  # noqa: BLE001 - logging a call never changes its result
-            logger.warning('MCP call log: the line for {} was not written', name)
+    result = _refusal_result(ACTIVE_PROBES_DISABLED, message, suggestion, surface)
+    await _log_outcome(name, meta, params, surface, started, ACTIVE_PROBES_DISABLED)
+    return result
+
+
+async def refuse_plan_bound(
+    name: str, params: dict[str, Any] | None, surface: Literal['execute_tool', 'direct']
+) -> CallToolResult | None:
+    """Refuse a plan-bound write reached any way but as its own registered tool.
+
+    ``execute_tool`` always refuses it (``PORT_WRITES_DISABLED`` off, ``PLAN_BOUND_DIRECT_ONLY``
+    on); the direct surface refuses it only while the opt-in is off, when it is not registered.
+    Nothing reads the plan, the credentials or the controller.
+
+    Args:
+        name: The tool the call named.
+        params: The call's arguments (only their keys are logged; a plan_id is echoed into
+            the suggested CLI command).
+        surface: ``execute_tool`` (the JSON envelope) or ``direct`` (one error text).
+
+    Returns:
+        The refusal, or None when ``name`` is not a plan-bound tool to refuse here.
+    """
+    meta = get_registry().get_metadata(name)
+    if meta is None or not meta.plan_bound:
+        return None
+    if surface == 'direct' and port_writes_enabled():
+        return None  # registered: FastMCP runs the real tool
+    started = time.monotonic()
+    code, message, suggestion = port_writes_refusal(meta, params)
+    result = _refusal_result(code, message, suggestion, surface)
+    await _log_outcome(name, meta, params, surface, started, code)
     return result
 
 
@@ -484,7 +640,9 @@ async def execute_tool(
     Tools whose manifest declares ``mutates: true`` (STP and radio apply/restore) are
     refused: changes go through the CLI's plan -> review -> apply flow, never directly
     from an AI assistant. The gateway SSH probes are refused with ACTIVE_PROBES_DISABLED
-    unless the server was started with UNIFI_MCP_ALLOW_ACTIVE_PROBES=1. Arguments are
+    unless the server was started with UNIFI_MCP_ALLOW_ACTIVE_PROBES=1. The plan-bound
+    write apply_port_plan is refused here always (PORT_WRITES_DISABLED, or
+    PLAN_BOUND_DIRECT_ONLY when the server lists it as its own tool). Arguments are
     validated against the tool's input_schema (see get_tool_info); results and error text
     are masked for secrets.
 
@@ -499,6 +657,8 @@ async def execute_tool(
         (with isError set).
     """
     refused = await refuse_held_probe(tool_name, params, 'execute_tool')
+    if refused is None:
+        refused = await refuse_plan_bound(tool_name, params, 'execute_tool')
     if refused is not None:
         return refused
     return await get_runner().run(tool_name, params, surface='execute_tool')
@@ -577,9 +737,22 @@ def build_instructions(registry: ToolRegistry) -> str:
         f'VLAN and firewall. Tool categories: {CATEGORY_SUMMARY}.',
         'Tools that would change the controller are refused; changes go through the '
         "unifi-mapper CLI's plan -> review -> apply flow.",
-        'Discover tools with search_tools (or list_categories), read get_tool_info for '
-        'the input_schema, then run them with execute_tool.',
     ]
+    if 'plan_port_change' in registry:
+        parts.append(
+            'The one exception is a switch port profile change: plan_port_change writes a '
+            'reviewable plan, and apply_port_plan '
+            + (
+                '(listed) applies it only after asking the human to confirm.'
+                if port_writes_enabled()
+                else f'is not registered on this server ({PORT_WRITES_ENV} is not 1); the '
+                'plan is applied with `unifi-mapper ports apply --plan ID`.'
+            )
+        )
+    parts.append(
+        'Discover tools with search_tools (or list_categories), read get_tool_info for '
+        'the input_schema, then run them with execute_tool.'
+    )
     if link_tools:
         parts.append(f'For link or negotiation problems start with {" and ".join(link_tools)}.')
     if 'diagnose_switch_port' in registry:
@@ -593,9 +766,15 @@ class UnifiFastMCP(FastMCP[Any]):
     """FastMCP whose direct catalog tools run through ToolRunner, not Tool.run."""
 
     runner: ToolRunner | None = None
+    # The plan-bound tools registered on this server (empty while port writes are off).
+    plan_bound: dict[str, ToolMetadata] = {}
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         """Route direct catalog tools to ToolRunner; everything else to FastMCP.
+
+        A plan-bound tool that is not registered is refused by name on either surface; a
+        registered one runs through FastMCP (so the request context reaches it) and its
+        ``ToolError`` is packaged as one error text and logged like any other call.
 
         Args:
             name: The tool name from the ``tools/call`` request.
@@ -605,6 +784,11 @@ class UnifiFastMCP(FastMCP[Any]):
             A ``CallToolResult`` for direct catalog tools (passed through unchanged by the
             low-level server), otherwise whatever ``FastMCP.call_tool`` returns.
         """
+        refused = await refuse_plan_bound(name, arguments, 'direct')
+        if refused is not None:
+            return refused
+        if name in self.plan_bound:
+            return await self._call_plan_bound(name, arguments)
         if self.runner is not None:
             refused = await refuse_held_probe(name, arguments, 'direct')
             if refused is not None:
@@ -612,6 +796,29 @@ class UnifiFastMCP(FastMCP[Any]):
             if self.runner.is_direct(name):
                 return await self.runner.run(name, arguments, surface='direct')
         return await super().call_tool(name, arguments)
+
+    async def _call_plan_bound(self, name: str, arguments: dict[str, Any]) -> Any:
+        """Run a registered plan-bound tool; a ``ToolError`` becomes ``[CODE] message``."""
+        meta = self.plan_bound[name]
+        started = time.monotonic()
+        outcome = TOOL_FAILED
+        try:
+            result = await super().call_tool(name, arguments)
+            outcome = 'ok'
+            return result
+        except FastMCPToolError as e:
+            cause = e.__cause__
+            if not isinstance(cause, ToolError):
+                raise
+            outcome = cause.error_code
+            return _refusal_result(
+                cause.error_code,
+                redact_text(cause.message),
+                redact_text(cause.suggestion or ''),
+                'direct',
+            )
+        finally:
+            await _log_outcome(name, meta, arguments, 'direct', started, outcome)
 
     async def list_tools(self) -> list[MCPTool]:
         """List tools sorted by name (spec SHOULD, so hosts can cache the listing)."""
@@ -760,7 +967,10 @@ def create_server(surface: Surface = DEFAULT_SURFACE) -> UnifiFastMCP:
 
     ``discovery`` lists the four meta-tools; ``direct`` also lists every non-mutating,
     non-pipeline catalog tool (built here) with its own annotations. Mutating tools are
-    never listed or executed on either surface.
+    never listed or executed on either surface, with one exception: when the server starts
+    with ``UNIFI_MCP_ALLOW_PORT_WRITES=1`` the ``plan_bound`` entries (``apply_port_plan``)
+    are added to both surfaces as real tools, so FastMCP can hand them the request context
+    their elicitation needs.
 
     Args:
         surface: ``'discovery'`` or ``'direct'``.
@@ -772,6 +982,22 @@ def create_server(surface: Surface = DEFAULT_SURFACE) -> UnifiFastMCP:
     server = _build_fastmcp(surface, registry)
     for name, (fn, annotations) in META_TOOLS.items():
         server.add_tool(fn, name=name, annotations=annotations)
+    server.plan_bound = plan_bound_tools(registry) if port_writes_enabled() else {}
+    for name, meta in server.plan_bound.items():
+        fn = getattr(importlib.import_module(meta.module), meta.handler)
+        server.add_tool(
+            fn,
+            name=name,
+            title=meta.title,
+            description=meta.description,
+            annotations=ToolAnnotations(
+                title=meta.title,
+                readOnlyHint=False,
+                destructiveHint=True,
+                idempotentHint=False,
+                openWorldHint=True,
+            ),
+        )
     server.resource(
         'unifi://catalog',
         name='catalog',
@@ -886,7 +1112,8 @@ def check_report(
     Returns:
         A JSON-safe dict naming keys only, plus the tool counts each surface lists,
         ``active_probes`` (whether the gateway SSH probes are listed, and which are held
-        back) and ``call_audit``, the MCP call log's path or ``'off'``.
+        back), ``port_writes`` (whether ``apply_port_plan`` is registered) and
+        ``call_audit``, the MCP call log's path or ``'off'``.
     """
     report = config.to_json_dict()
     controller = report['families'].get('controller')
@@ -900,10 +1127,12 @@ def check_report(
         'enabled': registry.active_probes,
         'held': sorted(registry.held_active_probes()),
     }
+    report['port_writes'] = settings.port_writes
     report['surface'] = surface
+    plan_bound = len(plan_bound_tools(registry)) if settings.port_writes else 0
     report['listed_tools'] = {
-        'discovery': len(META_TOOLS),
-        'direct': len(META_TOOLS) + len(ToolCatalog(registry).direct_tools()),
+        'discovery': len(META_TOOLS) + plan_bound,
+        'direct': len(META_TOOLS) + len(ToolCatalog(registry).direct_tools()) + plan_bound,
     }
     try:
         report['call_audit'] = settings.call_audit.describe()
@@ -920,7 +1149,8 @@ def main(argv: list[str] | None = None) -> None:
     an invalid flag value exits 2, an invalid environment value warns and uses discovery.
     ``--check`` prints the resolved config (key names only) and exits 0 if the controller
     is configured, else 1. ``--config PATH`` must name a readable file (else exit 2), and
-    ``UNIFI_MCP_ALLOW_ACTIVE_PROBES`` must be unset, empty or ``1`` (else exit 2).
+    ``UNIFI_MCP_ALLOW_ACTIVE_PROBES`` and ``UNIFI_MCP_ALLOW_PORT_WRITES`` must each be
+    unset, empty or ``1`` (else exit 2).
     Unknown arguments are reported on stderr and ignored. Otherwise the stdio server runs.
     Every mode but ``--version`` and ``--help`` logs to stderr at ``UNIFI_MCP_LOG_LEVEL``
     (default ``WARNING``), set before anything that can log runs.
@@ -934,7 +1164,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f'unifi-mcp: ignoring unknown arguments: {" ".join(unknown)}', file=sys.stderr)
     try:
         settings = load_server_settings()
-    except ActiveProbesSettingError as e:
+    except (ActiveProbesSettingError, PortWritesSettingError) as e:
         print(f'unifi-mcp: {e}', file=sys.stderr)
         sys.exit(2)
     # Before --check or the direct surface builds the catalog: building it logs DEBUG notes.
@@ -958,7 +1188,10 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(0 if config.families['controller'].ready else 1)
 
     _config_path, _settings = explicit, settings
-    server = mcp if surface == 'discovery' else create_server(surface)
+    # The import-time default server was built before the settings were known; with port
+    # writes on it lacks the plan-bound tool, so build a fresh one.
+    reuse_default = surface == 'discovery' and not settings.port_writes
+    server = mcp if reuse_default else create_server(surface)
     server.run()
 
 

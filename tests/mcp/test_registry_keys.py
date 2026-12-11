@@ -65,6 +65,7 @@ def test_new_keys_have_the_design_defaults(tmp_path: Path) -> None:
     assert meta.credentials == 'controller'
     assert meta.idempotent is True
     assert meta.active_probe is False
+    assert meta.plan_bound is False
 
 
 def test_default_title_is_the_name_title_cased() -> None:
@@ -140,6 +141,28 @@ def test_active_probe_beside_mutates_is_a_load_error(tmp_path: Path, errors: lis
     assert len([e for e in errors if e.startswith('ERROR')]) == 1
 
 
+def test_plan_bound_is_parsed_and_defaults_off(tmp_path: Path) -> None:
+    # The 2026-11-15 write-policy council: a plan-bound tool is a mutating tool whose only
+    # argument is a stored plan id; it is registered like any mutating entry.
+    manifests = _write(tmp_path, c=_entry('    plan_bound: true\n    mutates: true\n'))
+    meta = ToolRegistry(manifests, strict=True).get_metadata('t')
+    assert meta is not None
+    assert meta.plan_bound is True and meta.mutates is True
+    (tmp_path / 'plain').mkdir()
+    plain = ToolRegistry(_write(tmp_path / 'plain', d=_entry('')), strict=True).get_metadata('t')
+    assert plain is not None and plain.plan_bound is False
+
+
+def test_plan_bound_without_mutates_is_a_load_error(tmp_path: Path, errors: list[str]) -> None:
+    # A plan is authority for a write; an entry that is plan-bound but not mutating is a lie.
+    manifests = _write(tmp_path, c=_entry('    plan_bound: true\n'))
+    with pytest.raises(ManifestError, match='plan_bound requires mutates'):
+        len(ToolRegistry(manifests, strict=True))
+    registry = ToolRegistry(manifests)
+    assert 't' not in registry
+    assert len([e for e in errors if e.startswith('ERROR')]) == 1
+
+
 @pytest.mark.parametrize(
     'extra',
     [
@@ -155,6 +178,7 @@ def test_active_probe_beside_mutates_is_a_load_error(tmp_path: Path, errors: lis
         '    credentials: 1\n',
         '    idempotent: "no"\n',
         '    active_probe: "yes"\n',
+        '    plan_bound: "yes"\n',
         '    tags: [ok, 3]\n',
         '    tags: one\n',
         '    parameters: [x]\n',
@@ -201,6 +225,7 @@ def test_allow_list_covers_exactly_the_documented_keys() -> None:
         'cli',
         'cli_gap',
         'active_probe',
+        'plan_bound',
     }
 
 

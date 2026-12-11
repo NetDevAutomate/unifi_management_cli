@@ -3,15 +3,18 @@
 ## Overview
 
 `unifi-mcp` is a stdio [Model Context Protocol](https://modelcontextprotocol.io/) server over
-the same Python modules the `unifi-mapper` CLI uses. It registers **101 tools** in eight
+the same Python modules the `unifi-mapper` CLI uses. It registers **104 tools** in nine
 categories (see [Tool categories](#tool-categories) and the [tool index](#tool-index)). Every
-tool it will run is read-only against the controller. The three tools that would change it
-are refused over MCP (see [Control boundary](#mcp-control-boundary)); those changes go through
-the `unifi-mapper` `stp` and `radio` commands, which preview by default and write only when
-told (`stp apply --plan … --no-dry-run`, `stp optimize --apply`, `radio optimize --apply`,
+tool it will run is read-only against the controller, with one plan-bound exception. Three of
+the four tools that would change it are refused over MCP (see
+[Control boundary](#mcp-control-boundary)); those changes go through the `unifi-mapper` `stp`
+and `radio` commands, which preview by default and write only when told
+(`stp apply --plan … --no-dry-run`, `stp optimize --apply`, `radio optimize --apply`,
 `radio restore --apply`, `inventory update-firmware --apply`, and every `discover` entry point
-with `--apply`). Four more, which run `ping`, `traceroute` or `nslookup` on the gateway over
-SSH, are held back unless the operator opts in (see [Active probes](#active-probes-opt-in)).
+with `--apply`). The fourth, `apply_port_plan`, is registered only when the operator opts in
+and asks the human to confirm before it writes (see [Port writes](#port-writes-opt-in)). Four
+more tools, which run `ping`, `traceroute` or `nslookup` on the gateway over SSH, are held back
+unless the operator opts in (see [Active probes](#active-probes-opt-in)).
 The [MCP standards review](MCP_STANDARDS_REVIEW.md) audits the server against the MCP
 specification and SDK guidance, and lists the decisions still open.
 
@@ -232,6 +235,7 @@ Call it again with `offset: 200` for the last 30 clients (`next_offset` is then 
 | `UNIFI_CONFIG` | unset | path to a readable env file | stderr warning; no file loaded; server starts |
 | `UNIFI_MCP_TOOL_SURFACE` | `discovery` | `discovery`, `direct` (case-insensitive) | stderr warning; `discovery` |
 | `UNIFI_MCP_ALLOW_ACTIVE_PROBES` | unset (off) | exactly `1` lists the [active probes](#active-probes-opt-in); unset or empty holds them back | the server does not start: stderr names the variable and the value, exit 2 (`--check` too). Deliberately not the warn-and-fall-back of the rows above: see [Active probes](#active-probes-opt-in) |
+| `UNIFI_MCP_ALLOW_PORT_WRITES` | unset (off) | exactly `1` registers `apply_port_plan`, the [plan-bound port write](#port-writes-opt-in); unset or empty leaves it unregistered | the server does not start: stderr names the variable and the value, exit 2 (`--check` too), for the same reason as the row above |
 | `UNIFI_MCP_TOOL_TIMEOUT` | 270 | seconds, 5–3600 | stderr warning; 270 |
 | `UNIFI_MCP_CREDENTIAL_TIMEOUT` | 15 | seconds, 1–120 | stderr warning; 15 |
 | `UNIFI_MCP_MAX_CONCURRENCY` | 4 | integer, 1–32 | stderr warning; 4 |
@@ -239,6 +243,8 @@ Call it again with `offset: 200` for the last 30 clients (`next_offset` is then 
 | `UNIFI_MCP_CALL_AUDIT` | on: `$XDG_STATE_HOME/unifi_mapper/mcp-audit.jsonl` (default `~/.local/state/…`) | `on`/`true`/`1`/`default`; `off`/`false`/`0`/`none`; an absolute path (any case; `~` expanded) | a relative path or anything else: stderr warning; the call log is off |
 | `UNIFI_MCP_REQUEST_AUDIT` | unset (no request lines) | `on`/`true`/`1` (request lines in the call log); `off`/`false`/`0`/`none` or `default` (none); any other value: path of a separate JSON-lines file | `on` with the call log off: stderr warning; none |
 | `UNIFI_MCP_ENV` | `…/unifi_management_cli/prod.env` | path; read only by `scripts/unifi-mcp-launch.sh` | the script exits 1 |
+| `UNIFI_PORT_PLAN_DIR` | `~/.local/state/unifi_management_cli/port-plans` | a directory (`~` expanded); a plain setting, so the config file may set it too | — (created on first save) |
+| `UNIFI_PORT_WRITE_AUDIT` | `~/.local/state/unifi_management_cli/port-writes.jsonl` | a file path (`~` expanded); a plain setting like the row above | — (a failed append is logged, never hides the write) |
 | `XDG_CONFIG_HOME` | `~/.config` | directory | — |
 
 ### What the call log holds
@@ -320,16 +326,16 @@ the private `_get_versions_from_api`. No tool uses either.
 | Surface | `tools/list` shows | Size (measured at this commit) |
 | --- | --- | --- |
 | `discovery` (default) | the four meta-tools: `search_tools`, `list_categories`, `get_tool_info`, `execute_tool` | 4 tools, about 6.4k characters |
-| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 91 tools (4 + 87) |
+| `direct` | the four meta-tools plus every catalog tool that is not mutating and not a pipeline tool, each with its own input schema, output schema, title and annotations | 93 tools (4 + 89) |
 
 On either surface every catalog tool runs through the same `ToolRunner`, so arguments are
 validated, credentials gated, results masked and errors coded identically. The 11 pipeline
 tools (STP and 10G report stages whose required argument is a model produced by another tool)
-are reachable only through `execute_tool`; the 3 mutating tools are never listed or run.
+are reachable only through `execute_tool`; the 4 mutating tools are never listed or run (`apply_port_plan` excepted, behind `UNIFI_MCP_ALLOW_PORT_WRITES=1`).
 `--check` prints `listed_tools` for both surfaces.
 
 Use `direct` with hosts that defer tool schemas (kiro-cli, Claude Code tool search): the
-host keeps the 91 schemas out of context until needed and the model calls tools by name. Use
+host keeps the 93 schemas out of context until needed and the model calls tools by name. Use
 `discovery` with hosts that load every schema up front (Codex): the model searches, reads one
 schema with `get_tool_info`, then calls `execute_tool`.
 
@@ -366,7 +372,7 @@ tools that compute from their input, and for `get_wan_speedtest_history` and
 
 ## Tool Categories
 
-Counted from `ToolRegistry()` at this commit (101 tools):
+Counted from `ToolRegistry()` at this commit (104 tools):
 
 | Category | Tools | Covers |
 | --- | ---: | --- |
@@ -376,11 +382,13 @@ Counted from `ToolRegistry()` at this commit (101 tools):
 | discovery | 5 | Find device, IP or MAC; client trace; client history |
 | network | 6 | Firewall zones and policies, ACLs, DNS policies, clients, networks (Network Integration API, `network_api` family) |
 | observability | 7 | Event, alarm, system-log and admin-audit history; port counter rates and history; site-wide recent events; one device's stats, AP retry rates, raw config objects and the config-change timeline |
+| ports | 3 | Port profiles, the port-change plan and the one plan-bound write, `apply_port_plan` (registered only with `UNIFI_MCP_ALLOW_PORT_WRITES=1`) |
 | protect | 5 | Cameras, NVR, sensors, lights, doorbells (`protect` family) |
 | routeros | 2 | A MikroTik RouterOS switch inside the UniFi L2 domain: per-port link, negotiated rate, bridge VLANs, RSTP role, learned hosts and LLDP neighbour over its REST API, and a check of declared link expectations (`routeros` family) |
 
-Of the 101: 3 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
-`restore_radio_config`) and 11 are pipeline tools, leaving 87 on the direct surface.
+Of the 104: 4 are mutating (`apply_stp_changes`, `apply_radio_optimization`,
+`restore_radio_config`, `apply_port_plan`) and 11 are pipeline tools, leaving 89 on the direct
+surface (90 with `UNIFI_MCP_ALLOW_PORT_WRITES=1`, which adds `apply_port_plan` to both).
 
 Some tools overlap on purpose, and their descriptions say which to use. `get_device_stats`
 repeats the CPU, memory, load and uptime that `find_device` reports, and one AP's share of
@@ -502,6 +510,9 @@ failed call. On the direct surface a failure is a single text block,
 | `TOOL_NOT_FOUND` | No tool by that name |
 | `MUTATION_REFUSED` | The tool changes the controller; use the CLI |
 | `ACTIVE_PROBES_DISABLED` | The tool runs a command on the gateway over SSH and the server was not started with `UNIFI_MCP_ALLOW_ACTIVE_PROBES=1`; the message names the command, the suggestion the variable and the `unifi-mapper` command to run instead |
+| `PORT_WRITES_DISABLED` | `apply_port_plan` was named while the server was not started with `UNIFI_MCP_ALLOW_PORT_WRITES=1`; the suggestion gives `unifi-mapper ports apply --plan <id>` and the variable |
+| `PLAN_BOUND_DIRECT_ONLY` | `apply_port_plan` was named through `execute_tool` while it is registered; it must be called as its own tool, because the confirmation (elicitation) needs that call's request context |
+| `PLAN_NOT_FOUND`, `PLAN_ALREADY_USED`, `HELD_CONFIG_BLOCKED`, `ELICITATION_UNAVAILABLE`, `APPLY_DECLINED`, `PLAN_STALE`, `PROFILE_CREATE_UNVERIFIED`, `VERIFY_FAILED` | `apply_port_plan`'s gates, in order; the first six mean nothing was written. `PROFILE_CREATE_UNVERIFIED` means the profile POST was answered without an id: a profile may exist that the apply cannot name, and the port was not changed (`list_port_profiles` shows it; a new plan reuses it by name). `VERIFY_FAILED` means the write landed but the re-read differs: a rollback plan was saved before the PUT. A plain controller error (`API_ERROR` and friends) can arrive after the profile POST or the device PUT; the write audit's `requests` says which were sent. A PUT whose response is lost (`CONTROLLER_UNREACHABLE`) is re-read once: a device that matches the plan is `applied` with `put_response_lost: true`, anything else is `failed` (see [Port writes](#port-writes-opt-in)) |
 | `INVALID_PARAMETERS` | Unknown key or a type/range error; the envelope adds `parameters` and `input_schema` |
 | `CONFIG_MISSING` | The tool's credential family isn't ready, or the Keychain/1Password lookup didn't finish in time; names the files tried |
 | `TIMEOUT` | The call exceeded `UNIFI_MCP_TOOL_TIMEOUT` (270 s by default) |
@@ -620,14 +631,19 @@ as the `command`, because GUI apps start with a minimal `PATH`.
 
 ## MCP Control Boundary
 
-No tool that changes the controller runs over MCP. Mutating manifest entries
-(`mutates: true`: `apply_stp_changes`, `apply_radio_optimization`, `restore_radio_config`) are
-never listed and `execute_tool` refuses them with `MUTATION_REFUSED`; the shared async client's
-transport, the sync diagnostics client's guard, the `network_api` tools' GET-only transport and
-the `protect` tools' `ReadOnlyProtectApiClient` refuse any write a read-only tool might attempt
+No tool that changes the controller runs over MCP, with one plan-bound exception. Mutating
+manifest entries (`mutates: true`: `apply_stp_changes`, `apply_radio_optimization`,
+`restore_radio_config`, `apply_port_plan`) are never built by the catalog and `execute_tool`
+refuses them (`MUTATION_REFUSED`; for `apply_port_plan`, `PORT_WRITES_DISABLED` or
+`PLAN_BOUND_DIRECT_ONLY`); the shared async client's transport, the sync diagnostics client's
+guard, the `network_api` tools' GET-only transport and the `protect` tools'
+`ReadOnlyProtectApiClient` refuse any write a read-only tool might attempt
 (`READ_ONLY_VIOLATION`). Any new tool that writes controller state must declare
 `mutates: true`; `tests/mcp/test_execute.py` fails if an `apply_*` / `restore_*` tool ships
-without it. One catalog tool writes a **local** file: `snapshot_radio_config`.
+without it. Two catalog tools write a **local** file: `snapshot_radio_config` and
+`plan_port_change`. The exception, `apply_port_plan`, is a real tool only when the server
+starts with `UNIFI_MCP_ALLOW_PORT_WRITES=1`, and then the server itself asks the human before
+writing (see [Port writes](#port-writes-opt-in)).
 
 ```mermaid
 flowchart LR
@@ -647,6 +663,87 @@ flowchart LR
 For configuration changes: generate a plan with the read-only tools, review it, apply it with
 the CLI, then verify with read-only tools. Don't ask the assistant to invent live STP
 priorities, VLAN changes or rollback steps.
+
+## Port writes (opt-in)
+
+The 2026-11-15 write-policy council (recorded in
+[issue 019](../issues/019-write-capable-cli-ideas.md)) allowed exactly one write shape over
+MCP: a change to one switch port's profile, where **authority attaches to a stored plan, not to
+tool arguments**, and the **server asks the human** before writing. Three `ports` tools carry it:
+
+| Tool | What it does | Listed | CLI twin |
+| --- | --- | --- | --- |
+| `list_port_profiles` | Every `rest/portconf` record summarised, with the id `plan_port_change` takes | always (read) | `unifi-mapper ports profiles` |
+| `plan_port_change` | Reads the switch, computes the whole `port_overrides` array after the change, saves a plan under `~/.local/state/unifi_management_cli/port-plans/` and returns the diff and the CLI apply command. A trunk it creates is named `trunk-<native>-n<vid>-t<vids>[-<speed>]` and keeps the port's current link settings: a pinned speed (`autoneg: false`) is copied and is the `-<speed>` suffix, the PoE mode is copied; an autoneg port gets the suffix-free name and the defaults | always (`writes_local`) | `unifi-mapper ports plan` |
+| `apply_port_plan(plan_id)` | Applies one stored plan after the gates below pass | only with `UNIFI_MCP_ALLOW_PORT_WRITES=1` | `unifi-mapper ports apply --plan ID` |
+
+**Off (`UNIFI_MCP_ALLOW_PORT_WRITES` unset).** `apply_port_plan` is in the catalog (search,
+`get_tool_info` and the index show it as mutating) but neither surface lists it, and a call by
+name through `execute_tool` or the direct surface returns `PORT_WRITES_DISABLED` with the
+`unifi-mapper ports apply --plan <id>` command before anything reads the plan, a credential or
+the controller. At start the server logs at INFO that the tool is not registered.
+
+**On (`UNIFI_MCP_ALLOW_PORT_WRITES=1`, exactly).** Set it in the MCP client's `env` block.
+`apply_port_plan` is added to **both** surfaces as a real tool (`plan_bound: true` in its
+manifest) with annotations `readOnlyHint: false`, `destructiveHint: true`,
+`idempotentHint: false`. It is still never reachable through `execute_tool`
+(`PLAN_BOUND_DIRECT_ONLY`): the confirmation is an MCP **elicitation** the server sends inside
+the tool's own call, so the human sees the switch, port, profile, whether a profile is created,
+what that profile carries (native and tagged networks by name and VLAN, `keeps 2.5 Gbps
+pinned` or `autoneg`), the held flag, the whole-array diff with profile **names** in place of
+ids (`port 1: profile 'Trunk VLAN 1 Home 2.5 Gbps' -> <new: trunk-home-lan-n1-t10-20-255-2500>`;
+the plan stores the names at plan time, so apply needs no extra read) and the rollback
+command, and answers a one-field form (`apply: true`). The CLI's `ports plan`, `ports apply`
+and `ports plans show` print the same. At start the server logs a WARNING that the tool is registered. The value table
+is `UNIFI_MCP_ALLOW_ACTIVE_PROBES`'s: any value but `1` stops the server with exit 2.
+
+**The gates, in order.** Each refuses with a code and zero controller writes:
+`PLAN_NOT_FOUND`, `PLAN_ALREADY_USED` (a plan applies at most once), `HELD_CONFIG_BLOCKED` (the
+port is in `UNIFI_HELD_PORTS` and the plan was not made with `allow_held`),
+`ELICITATION_UNAVAILABLE` (the client declared no elicitation capability; the suggestion is the
+CLI command), `APPLY_DECLINED`, then `PLAN_STALE` (the device's `port_overrides` no longer
+match the fingerprint taken at plan time). Before the held and confirmation gates the apply
+**claims** the plan: an atomic `<id>.applying` lock file beside the plan and `status:
+applying`, so two applies of one plan (two agent sessions, or an agent and the CLI) ask the
+human once and write once; the second gets `PLAN_ALREADY_USED` with the lock path in its
+suggestion. A refusal at the held or confirmation gate releases the claim (`planned` again),
+so the CLI command the refusal names still works; so does a client that disconnects while the
+question is open (the SDK cancels the in-flight handler as the transport closes; the contract
+suite drives this with a real subprocess). From the stale check on, the plan is
+consumed whatever happens (`superseded`, `failed`, `applied`): every exception path out of the
+apply, a controller error, a POST answered without an id, a bug, a cancelled task, an
+interrupt, marks the plan `failed` with an audit line and removes the lock. A plan left
+`applying` therefore means an apply is still running, or the process was killed outright:
+inspect the port, then remove the lock and plan again. Then, on a **fresh client built from explicit
+credentials**, never the shared read-only one: an optional `POST rest/portconf` for a new
+profile, one `PUT rest/device/{id}` with the whole merged array (every other port's entry
+field-identical), a re-read and a field-level verify (`VERIFY_FAILED`). When the PUT's
+response is lost (a timeout or a dropped connection, `CONTROLLER_UNREACHABLE`; the request
+left and the write may have landed) the device is re-read once: if its overrides match the
+plan the write landed, the plan is `applied` and the result and audit line carry
+`put_response_lost: true`; otherwise the plan is `failed` with the error, as for any other
+controller error. An HTTP error is a definite answer and is not re-read. Every attempt appends
+one line to `~/.local/state/unifi_management_cli/port-writes.jsonl` (`UNIFI_PORT_WRITE_AUDIT`);
+the MCP call log records the call like any other. On success a rollback plan is saved and its
+CLI command returned, so the change can be undone from a terminal on another path if the port
+change cut the agent's own connection. The plan store and the audit file are the same for the
+server and the CLI; `UNIFI_PORT_PLAN_DIR` and `UNIFI_PORT_WRITE_AUDIT` move both (they are
+plain settings, so the config file can carry them), which is how the contract suite below runs
+a real server against a scratch directory.
+
+**How this path is tested.** `tests/contract/` (marker `contract`, part of the default run,
+about 20 s) starts `unifi-mcp` as a real subprocess on the direct surface, points it with
+`UNIFI_CONFIG` at a localhost HTTPS stub serving scrubbed recordings of a controller
+(`tests/contract/fixtures/controller/`, pinned by `MANIFEST.sha256`), and drives it with the
+real `mcp` client: `find_mac`, `inspect_switch_port`, `list_port_profiles`,
+`plan_port_change(native_network='1', …)` with the VPN networks present, and `apply_port_plan`
+with an elicitation callback that accepts, declines, or is absent, plus the stale, non-applying
+and failing PUT cases. Every write assertion reads the stub's request log. Issue 109 records
+why: two bugs reached a live controller with every in-process test green. What it cannot
+catch (a real controller's acceptance of the PUT, provisioning lag, link flaps, how a given
+agent host renders elicitation) stays on the human-run release checklist.
+
+Still CLI-only: renames for the naming standard, and everything else that writes.
 
 ## Active probes (opt-in)
 
@@ -757,6 +854,7 @@ uv run unifi-mcp --check
    | `cli` | none | The `unifi-mapper` command this tool is the counterpart of (`cli: analyze poe-budget`). Every entry carries `cli` or `cli_gap`, exactly one |
    | `cli_gap` | none | Why no command exists: `raw read: ...` (an agent-facing read of objects the UI shows) or `not yet built: ...` (a gap issue 078 tracks) |
    | `active_probe` | `false` | `true` for a tool that runs a command on the gateway over SSH: held back unless the server starts with `UNIFI_MCP_ALLOW_ACTIVE_PROBES=1` ([Active probes](#active-probes-opt-in)). Never beside `mutates`; `tests/mcp/test_active_probes.py` requires a probe module, no local write, no writer name and a `Runs <command> on the gateway over SSH:` description |
+   | `plan_bound` | `false` | `true` for a mutating tool whose only write-shaping argument is a stored plan id and which asks the human through elicitation: registered as a real tool only with `UNIFI_MCP_ALLOW_PORT_WRITES=1` ([Port writes](#port-writes-opt-in)). Requires `mutates: true`; the handler takes a FastMCP `Context` |
 
 3. **Run** `uv run pytest tests/mcp tests/test_surface_parity.py -q`.
    `tests/mcp/test_manifest_parity.py` checks every entry against its handler (import,
@@ -773,12 +871,13 @@ The design rationale and the decisions still open are in the
 
 ## Tool Index
 
-All 101 registered tools by category, generated from `ToolRegistry()`. **Family** is
+All 104 registered tools by category, generated from `ToolRegistry()`. **Family** is
 the credential family a tool needs (`none`: it computes from its input). **Marks**:
-*mutating* tools are never listed or run over MCP; *pipeline* tools are reachable only
+*mutating* tools are never listed or run over MCP (`apply_port_plan` excepted, behind
+`UNIFI_MCP_ALLOW_PORT_WRITES=1`); *pipeline* tools are reachable only
 through `execute_tool`; *writes a local file* drops `readOnlyHint`. Every tool that is
 neither mutating nor a pipeline tool is listed on the direct surface,
-`snapshot_radio_config` (which writes a local file) included.
+`snapshot_radio_config` and `plan_port_change` (which write a local file) included.
 
 ### analysis (58)
 
@@ -903,6 +1002,14 @@ neither mutating nor a pipeline tool is listed on the direct surface,
 | `get_device_stats` | `controller` |  | One device's CPU, memory, 1-minute load, uptime and reboot time, per-radio channel utilisation and per-VAP TX counters with the cumulative retry percentage (2.4, 5 and 6 GHz). An exact name or MAC wins; an ambiguous query lists the candidates. find_device reports the same system figures and get_radio_channel_report the fleet's channel plan; this is one device's radio and VAP detail. Read-only. |
 | `get_port_counter_rates` | `controller` |  | Sample one port's error, drop, CRC and link-down counters and report per-minute rates with a trust verdict that withholds rates when the device did not inform between samples. BLOCKS for (samples - 1) x interval_seconds, about 100 s by default; use samples=1 for a single snapshot. Existing baselines and the recorded counter history (baselines.history, with first_increase per counter) are compared, never written. Read-only. |
 | `get_recent_events` | `controller` |  | Site-wide events, alarms and system-log entries from the last since_hours, newest first, with optional category, severity and text filters. Reads stat/event, list/alarm and the v2 system-log classes device-alert, admin-activity, update-alert and client-alert, removes every secret key and reports each source's status, record count and truncation. Admin edits are in admin-activity. For one device, port or client, use get_device_events. Read-only. |
+
+### ports (3)
+
+| Tool | Family | Marks | Description |
+| --- | --- | --- | --- |
+| `apply_port_plan` | `controller` | mutating | Apply a plan from plan_port_change to the controller after the human confirms through elicitation; the message names the profiles before and after (never bare ids; `<new: name>` for one the apply creates) and what the target profile carries (native, tagged networks by name and VLAN, "keeps 2.5 Gbps pinned" or "autoneg"). Gates, in order, each refusing with zero writes: PLAN_NOT_FOUND, PLAN_ALREADY_USED, HELD_CONFIG_BLOCKED (a held port needs a plan made with allow_held), ELICITATION_UNAVAILABLE (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED, PLAN_STALE (the port overrides changed since the plan). Then, on a fresh client: the rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT rest/device, a re-read and a verify (VERIFY_FAILED); a PUT whose response is lost is re-read once and counts as applied only if the device matches the plan (put_response_lost: true); a profile POST answered without an id is PROFILE_CREATE_UNVERIFIED (the port is not changed). Every failure leaves the plan failed or superseded with an audit line, never applying. Returns the rollback plan id and the CLI command that applies it. Writes the controller. |
+| `list_port_profiles` | `controller` |  | Every port profile on the site (rest/portconf), summarised: id, name, forward mode, native network and VLAN, tagged VLANs ('all' for a forward-all trunk), speed, PoE mode, how many port overrides use it, and the name the naming standard would give it. The ids feed plan_port_change. Read-only. |
+| `plan_port_change` | `controller` | writes a local file | Plan moving one switch port to a port profile: an existing profile by id, or a trunk described by its native network and tagged networks (an existing profile with the standard name trunk-<native>-n<vid>-t<vids>[-<speed>] is reused, otherwise the plan carries the payload to create one). A created trunk keeps the link settings of the profile the port runs today: a pinned speed (autoneg false) is copied and becomes the name's -<speed> suffix, as is the PoE mode; the notes say "keeps 2.5 Gbps pinned" or "autoneg". Reads the controller, writes a plan file under ~/.local/state/unifi_management_cli/port-plans and changes nothing. Returns the plan id, the whole-array diff (only the target port changes), whether the port is held (UNIFI_HELD_PORTS) and the CLI command that applies it. Apply with apply_port_plan (when the server allows port writes) or `unifi-mapper ports apply --plan ID`. |
 
 ### protect (5)
 

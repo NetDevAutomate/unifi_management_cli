@@ -118,7 +118,8 @@ class RoomComparisonReport(FrozenModel):
         'These APs serve different clients and locations; this is not a controlled benchmark.',
         'Shared controller polls do not imply identical owner observation times.',
         'Observed differences do not establish a winner or predict coverage or throughput gains.',
-        'Channel utilisation alone does not prove congestion; short samples do not show peak demand.',
+        'Channel utilisation alone does not prove congestion; short samples do not show peak '
+        'demand.',
     )
     truncation: Truncation = Field(default_factory=Truncation)
     sanitised_paths: tuple[str, ...] = ()

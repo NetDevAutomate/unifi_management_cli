@@ -97,9 +97,9 @@ C4Container
 
 ## Verification
 
-- Current registry (2026-10-29): 101 tools in 8 categories; 3 mutating, 11 pipeline, 87 on the direct catalog.
-- `unifi-mcp --check` (offline): `tool_count` 101; `listed_tools` 4 on `discovery`, 91 on
-  `direct`. The 91 are the 87 direct catalog tools plus the 4 meta-tools.
+- Current registry (2026-11-03): 104 tools in 9 categories; 4 mutating, 11 pipeline, 89 on the direct catalog.
+- `unifi-mcp --check` (offline): `tool_count` 104; `listed_tools` 4 on `discovery`, 93 on
+  `direct`. The 93 are the 89 direct catalog tools plus the 4 meta-tools.
 - Offline suite at `d6a4aaa`: 2964 passed, 3 skipped (the three `slow`-marked packaging tests,
   two of which are also `network`-marked). With the slow tests opted in,
   `uv run pytest --run-slow tests/mcp/test_packaging.py`: 4 passed.

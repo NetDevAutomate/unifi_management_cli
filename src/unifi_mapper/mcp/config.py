@@ -468,9 +468,13 @@ class ServerSettings:
     # UNIFI_MCP_ALLOW_ACTIVE_PROBES=1: list and run the tools that run a command on the
     # gateway over SSH (issue 092). Off by default; any other value refuses to start.
     active_probes: bool = False
+    # UNIFI_MCP_ALLOW_PORT_WRITES=1: register apply_port_plan, the one plan-bound controller
+    # write (write-policy council 2026-11-15, issue 019). Same value table as active_probes.
+    port_writes: bool = False
 
 
 ACTIVE_PROBES_ENV = 'UNIFI_MCP_ALLOW_ACTIVE_PROBES'
+PORT_WRITES_ENV = 'UNIFI_MCP_ALLOW_PORT_WRITES'
 
 
 class ActiveProbesSettingError(ValueError):
@@ -505,6 +509,57 @@ def parse_active_probes(raw: str | None) -> bool:
         'invalid value here stops the server instead of warning and using a default, because '
         'this setting permits agent-triggered SSH sessions to the gateway'
     )
+
+
+class PortWritesSettingError(ValueError):
+    """``UNIFI_MCP_ALLOW_PORT_WRITES`` holds a value other than ``1`` (a start-up error)."""
+
+
+def parse_port_writes(raw: str | None) -> bool:
+    """Read ``UNIFI_MCP_ALLOW_PORT_WRITES``: exactly ``1`` is on; unset or empty is off.
+
+    The value table and the reasoning are :func:`parse_active_probes`'s: this setting
+    registers the one tool that writes to the controller, so a typo must not be read as
+    on because it looks truthy, nor leave the tool off while the operator thinks it on.
+
+    Args:
+        raw: The variable's value, or None when it is unset.
+
+    Returns:
+        True for ``'1'``, False for None or ``''``.
+
+    Raises:
+        PortWritesSettingError: For any other value, naming the variable and the value.
+    """
+    if raw is None or raw == '':
+        return False
+    if raw == '1':
+        return True
+    raise PortWritesSettingError(
+        f'{PORT_WRITES_ENV}={raw!r} is not exactly 1: set it to 1 to register apply_port_plan, '
+        'the plan-bound tool that writes one switch port profile to the controller after the '
+        'human confirms, or unset it. An invalid value stops the server instead of warning and '
+        'using a default, because this setting permits a controller write'
+    )
+
+
+def port_writes_allowed(env: Mapping[str, str] | None = None) -> bool:
+    """Return whether ``UNIFI_MCP_ALLOW_PORT_WRITES`` is ``1``; an invalid value is off.
+
+    For the server built before ``main()`` validates the setting (``main()`` refuses to
+    start on an invalid value, so the server never runs with this fallback).
+
+    Args:
+        env: The environment; ``None`` means ``os.environ`` at call time.
+
+    Returns:
+        True only for ``1``.
+    """
+    env = os.environ if env is None else env
+    try:
+        return parse_port_writes(env.get(PORT_WRITES_ENV))
+    except PortWritesSettingError:
+        return False
 
 
 def active_probes_allowed(env: Mapping[str, str] | None = None) -> bool:
@@ -563,11 +618,13 @@ def load_server_settings(
     Raises:
         ActiveProbesSettingError: ``UNIFI_MCP_ALLOW_ACTIVE_PROBES`` is set to anything but
             ``1``: that one setting has no safe default to fall back to.
+        PortWritesSettingError: Likewise for ``UNIFI_MCP_ALLOW_PORT_WRITES``.
     """
     env = os.environ if env is None else env
     warn = warn or _stderr_warning
     defaults = ServerSettings()
     active_probes = parse_active_probes(env.get(ACTIVE_PROBES_ENV))
+    port_writes = parse_port_writes(env.get(PORT_WRITES_ENV))
 
     log_level = defaults.log_level
     raw_level = env.get('UNIFI_MCP_LOG_LEVEL')
@@ -595,6 +652,7 @@ def load_server_settings(
         tool_timeout=defaults.tool_timeout if tool_timeout is None else tool_timeout,
         call_audit=call_audit,
         active_probes=active_probes,
+        port_writes=port_writes,
     )
 
 
@@ -748,6 +806,8 @@ def apply_credentials_to_env(
     """
     env = os.environ if env is None else env
     resolved = {
+        # UNIFI_URL carries the scheme; UNIFI_HOST/UNIFI_PORT stay for readers of those keys.
+        'UNIFI_URL': f'{creds.scheme}://{creds.host}:{creds.port}',
         'UNIFI_HOST': creds.host,
         'UNIFI_PORT': str(creds.port),
         'UNIFI_SITE': creds.site,

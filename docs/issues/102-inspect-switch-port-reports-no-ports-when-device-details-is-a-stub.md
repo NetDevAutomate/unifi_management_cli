@@ -53,7 +53,7 @@ only the configuration record.
 Why the per-device read returned a stub: on Network 11.0.97 `stat/device/{_id}` answers
 HTTP 400 for every device, because `_id` is now a UUID and `_validate_device_id` strips its
 dashes. `stat/device/{mac}` answers 200 with the full record. That affects every
-`get_device_details` caller, so it is filed separately as issue 106.
+`get_device_details` caller, so it is filed separately as issue 111.
 
 Regression test: `tests/test_port_inspect.py::test_inspect_port_falls_back_to_the_device_list_record`.
 Live check: `inspect_switch_port("<switch>", 7)` now returns the port

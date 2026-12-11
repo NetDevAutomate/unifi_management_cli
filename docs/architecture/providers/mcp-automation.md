@@ -26,7 +26,7 @@ C4Component
         Component(registry, "mcp/registry.py / ToolRegistry", "Python", "Loads manifests lazily, indexes metadata, supports category/tag/query search")
         Component(proxy, "mcp/registry.py / ToolProxy", "Python", "Thread-safe lazy import and sync/async handler execution")
         Component(metadata, "mcp/registry.py / ToolMetadata", "dataclass", "Tool contract: name, module, handler, description, category, priority, tags, parameters")
-        Component(manifests, "mcp/manifests/*.yaml", "YAML", "101 registered tool contracts across analysis, connectivity, diagnostics, discovery, network, observability, protect and routeros")
+        Component(manifests, "mcp/manifests/*.yaml", "YAML", "104 registered tool contracts across analysis, connectivity, diagnostics, discovery, network, observability, ports, protect and routeros")
         Component(network_tools, "mcp/tools/network.py", "Python", "Network control tool handlers")
         Component(protect_tools, "mcp/tools/protect.py", "Python", "Protect inventory tool handlers")
     }
@@ -144,7 +144,7 @@ ToolProxy ..> "importlib" : imports handler module
 | `protect.yaml` | protect | 5 | `get_cameras`, `get_nvr_info`, `get_sensors`, `get_lights`, `get_doorbells` |
 | `routeros.yaml` | routeros | 2 | `get_routeros_overview`, `check_routeros_links` |
 
-Total registered tools: **101** (3 mutating, never run over MCP; 11 pipeline tools, reachable only through `execute_tool`).
+Total registered tools: **104** (4 mutating, never run over MCP except `apply_port_plan` behind `UNIFI_MCP_ALLOW_PORT_WRITES=1`; 11 pipeline tools, reachable only through `execute_tool`).
 
 ## Discovery Flow
 

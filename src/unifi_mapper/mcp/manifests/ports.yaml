@@ -1,0 +1,100 @@
+category: ports
+description: >-
+  Switch port profiles and the one plan-bound port change (write-policy council 2026-11-15,
+  issue 019): list profiles, plan a change to one port, apply a stored plan after the human
+  confirms.
+
+tools:
+  list_port_profiles:
+    module: unifi_mapper.mcp.tools.ports
+    handler: list_port_profiles
+    title: List Port Profiles
+    cli: ports profiles
+    description: >-
+      Every port profile on the site (rest/portconf), summarised: id, name, forward mode,
+      native network and VLAN, tagged VLANs ('all' for a forward-all trunk), speed, PoE mode,
+      how many port overrides use it, and the name the naming standard would give it. The
+      ids feed plan_port_change. Read-only.
+    priority: P1
+    tags: [ports, profile, portconf, vlan, trunk, native, tagged, read-only]
+
+  plan_port_change:
+    module: unifi_mapper.mcp.tools.ports
+    handler: plan_port_change
+    title: Plan Port Change
+    cli: ports plan
+    writes_local: true
+    idempotent: false
+    description: >-
+      Plan moving one switch port to a port profile: an existing profile by id, or a trunk
+      described by its native network and tagged networks (an existing profile with the
+      standard name trunk-<native>-n<vid>-t<vids>[-<speed>] is reused, otherwise the plan
+      carries the payload to create one). A created trunk keeps the link settings of the
+      profile the port runs today: a pinned speed (autoneg false) is copied and becomes the
+      name's -<speed> suffix, as is the PoE mode; the notes say "keeps 2.5 Gbps pinned" or
+      "autoneg". Reads the controller, writes a plan file under
+      ~/.local/state/unifi_management_cli/port-plans and changes nothing. Returns the plan id,
+      the whole-array diff (only the target port changes), whether the port is held
+      (UNIFI_HELD_PORTS) and the CLI command that applies it. Apply with apply_port_plan (when
+      the server allows port writes) or `unifi-mapper ports apply --plan ID`.
+    priority: P1
+    tags: [ports, profile, plan, vlan, trunk, change, review, held]
+    parameters:
+      switch:
+        type: string
+        required: true
+        description: Switch name (exact or unique substring), MAC, IP or _id
+      port:
+        type: integer
+        required: true
+        description: Port index (1-based)
+      profile_id:
+        type: string
+        description: An existing port profile _id (see list_port_profiles); or give the networks
+      native_network:
+        type: string
+        description: Native (untagged) network by name, VLAN id or _id; needs tagged_networks
+      tagged_networks:
+        type: array
+        items: {type: string}
+        description: Networks tagged on the trunk, by name, VLAN id or _id (may be empty)
+      allow_held:
+        type: boolean
+        default: false
+        description: Let apply proceed on a port listed in UNIFI_HELD_PORTS
+
+  # The one write reachable over MCP. plan_bound: its only argument is a stored plan id; the
+  # server asks the human through elicitation before writing. Registered as a real tool only
+  # when the server starts with UNIFI_MCP_ALLOW_PORT_WRITES=1; never built by the catalog and
+  # never reachable through execute_tool.
+  apply_port_plan:
+    module: unifi_mapper.mcp.tools.ports
+    handler: apply_port_plan
+    title: Apply Port Plan
+    cli: ports apply
+    mutates: true
+    plan_bound: true
+    idempotent: false
+    description: >-
+      Apply a plan from plan_port_change to the controller after the human confirms through
+      elicitation; the message names the profiles before and after (never bare ids;
+      `<new: name>` for one the apply creates) and what the target profile carries (native,
+      tagged networks by name and VLAN, "keeps 2.5 Gbps pinned" or "autoneg"). Gates,
+      in order, each refusing with zero writes: PLAN_NOT_FOUND, PLAN_ALREADY_USED,
+      HELD_CONFIG_BLOCKED (a held port needs a plan made with allow_held), ELICITATION_UNAVAILABLE
+      (the client cannot ask the human; use the CLI command instead), APPLY_DECLINED,
+      PLAN_STALE (the port overrides changed since the plan). Then, on a fresh client: the
+      rollback plan is saved, a POST rest/portconf if the plan creates a profile, one PUT
+      rest/device, a re-read and a verify (VERIFY_FAILED); a PUT whose response is lost is
+      re-read once and counts as applied only if the device matches the plan
+      (put_response_lost: true); a profile POST answered without an id is
+      PROFILE_CREATE_UNVERIFIED (the port is not changed). Every failure leaves the plan
+      failed or superseded with an audit line, never applying. Returns the rollback plan id
+      and the CLI command that applies it. Writes the controller.
+    priority: P1
+    tags: [ports, profile, apply, write, plan, elicitation, rollback]
+    parameters:
+      plan_id:
+        type: string
+        required: true
+        description: The plan id plan_port_change returned (port-<timestamp>-<hex>)

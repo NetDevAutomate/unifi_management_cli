@@ -318,6 +318,12 @@ READS_A_PROFILE_ID = {
     'port_diagnostics.py': (
         'collect_override reports the raw override and port-table ids beside the effective one'
     ),
+    # The port-change planner rewrites the port_overrides array itself (write-policy council
+    # 2026-11-15); it reads the override's own portconf_id, never an effective profile.
+    'ports/apply.py': 'pins the created profile id into the override entries that placeholder it',
+    'ports/plan.py': "the rollback plan restores the override's previous portconf_id",
+    'ports/planner.py': 'reports the override the plan replaces as rollback_profile_id',
+    'ports/profiles.py': 'counts how many overrides point at each profile (ports_using)',
 }
 
 

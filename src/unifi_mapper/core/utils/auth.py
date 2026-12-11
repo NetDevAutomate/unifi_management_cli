@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from pydantic import BaseModel, Field
-from typing import Any
+from typing import Any, Literal
 from unifi_mapper.core.utils.errors import ErrorCodes, ToolError
 from urllib.parse import urlparse
 
@@ -16,6 +16,9 @@ class Credentials(BaseModel):
     Token auth is preferred for UniFi OS controllers (UDM/UDR).
     """
 
+    scheme: Literal['http', 'https'] = Field(
+        default='https', description='URL scheme both controller clients use (issue 110)'
+    )
     host: str = Field(description='Controller hostname or IP')
     port: int = Field(default=443, description='Controller port')
     username: str | None = Field(default=None, description='Admin username')
@@ -47,11 +50,15 @@ class Credentials(BaseModel):
                 suggestion='Set UNIFI_URL=https://your-controller-ip or UNIFI_HOST=your-controller-ip',
             )
 
-        # Parse URL to extract host and port
+        # Parse URL to extract scheme, host and port. A bare host (or a URL without a
+        # scheme) is HTTPS; the default port follows the scheme.
+        scheme: Literal['http', 'https'] = 'https'
         if url_or_host.startswith(('http://', 'https://')):
             parsed = urlparse(url_or_host)
+            if parsed.scheme == 'http':
+                scheme = 'http'
             host = parsed.hostname or url_or_host
-            port = parsed.port or 443
+            port = parsed.port or (80 if scheme == 'http' else 443)
         else:
             host = url_or_host
             port = int(os.environ.get('UNIFI_PORT', '443'))
@@ -75,6 +82,7 @@ class Credentials(BaseModel):
         verify_ssl = os.environ.get('UNIFI_VERIFY_SSL', 'false').lower() == 'true'
 
         return cls(
+            scheme=scheme,
             host=host,
             port=port,
             username=username,

@@ -34,7 +34,7 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [016](016-audit-lldp-consistency-tool.md) | Add an LLDP consistency audit (`audit_lldp_consistency` / `analyze lldp`) | open |
 | [017](017-firmware-drift-tool.md) | Add a firmware drift tool (`get_firmware_drift`) and `inventory firmware-skew --json` | resolved (`19ff5ce`) |
 | [018](018-read-only-tool-proposals.md) | Read-only tool proposals for the CLI and MCP | open |
-| [019](019-write-capable-cli-ideas.md) | Write-capable CLI ideas (plan, review, apply; never over MCP) | open, decision needed |
+| [019](019-write-capable-cli-ideas.md) | Write-capable CLI ideas (plan, review, apply; never over MCP) | open, decision needed (one write shape decided 2026-11-15) |
 | [020](020-mcp-protocol-follow-ups.md) | MCP protocol and runtime follow-ups | open |
 | [021](021-sync-diagnostic-path-logs-in-per-call.md) | The sync port-diagnostics MCP tools log in to the controller on every call | resolved |
 | [022](022-search-tools-quality.md) | `search_tools` misses multi-word queries, tags and differently-cased categories | resolved (`0c98496`) |
@@ -121,5 +121,10 @@ history in October 2026 as release 0.2.0. Issues [059](059-prototype-work-not-po
 | [103](103-get-device-events-stat-event-404-and-list-alarm-400.md) | `get_device_events` gets HTTP 404 from `stat/event` and HTTP 400 from `list/alarm` on the current controller; only the v2 system log answers | resolved |
 | [104](104-routeros-tools-have-no-live-account.md) | The RouterOS tools have not been run against a live switch; no env file holds `ROUTEROS_*` credentials | open |
 | [105](105-routeros-review-follow-ups.md) | Review follow-ups for the RouterOS reader and the third-party-switch audit: MAC-proximity membership, `up` missing, test gaps | open, decision needed |
-| [106](106-get-device-details-reads-stat-device-by-id-which-network-11-refuses.md) | `get_device_details` reads `stat/device/{_id}`, which Network 11 refuses (400) for every device; callers without a fallback get no record | open, decision needed |
-| [107](107-stat-sta-on-network-11-has-no-ip-so-a-wired-client-reads-no-address.md) | On Network 11 `stat/sta` has no `ip` for a connected wired client (only `last_ip`), so `inspect_switch_port` reports no address | open |
+| [106](106-scheduled-recovery-executor-for-port-plans.md) | A scheduled recovery executor for port plans, so an unattended apply can undo itself | open, decision needed |
+| [107](107-fleet-rename-command-for-the-naming-standard.md) | A fleet rename command for the VLAN naming standard (CLI only, plan first) | open, decision needed |
+| [108](108-ports-test-fixtures-carried-real-identifiers.md) | The ports test fixtures carried a real switch MAC, name and address in one local commit | resolved (history rewritten before push) |
+| [109](109-cross-repo-contract-suite-for-the-port-tools.md) | A contract suite for the ports tools over real MCP stdio with a recorded controller; two live bugs passed 96% coverage | resolved (`86c4bf8`) |
+| [110](110-two-controller-clients-disagree-on-the-url-scheme.md) | The async and sync controller clients pick the URL scheme by different rules, so a plain-HTTP controller reaches one and not the other | resolved (`541c18c`) |
+| [111](111-get-device-details-reads-stat-device-by-id-which-network-11-refuses.md) | `get_device_details` reads `stat/device/{_id}`, which Network 11 refuses (400) for every device; callers without a fallback get no record | open, decision needed |
+| [112](112-stat-sta-on-network-11-has-no-ip-so-a-wired-client-reads-no-address.md) | On Network 11 `stat/sta` has no `ip` for a connected wired client (only `last_ip`), so `inspect_switch_port` reports no address | open |
