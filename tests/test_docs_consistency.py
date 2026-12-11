@@ -1306,8 +1306,9 @@ def test_no_doc_names_a_machine_local_path() -> None:
 # ---------------------------------------------------------------------------
 
 # "98 commands in all" after the typer_cli.py groups; the figure went stale once (it said 68)
-# because a script outside the repository derived it.
-COMMAND_TOTAL = re.compile(r'\b(\d+) commands in all\b')
+# because a script outside the repository derived it. The README's "N commands in M groups"
+# is the same figure; it went stale unchecked on three branches at once (104, 101, 101).
+COMMAND_TOTAL = re.compile(r'\b(\d+) commands in (?:all|\d+ groups)\b')
 
 
 def _leaf_commands(command: click.Command) -> int:
@@ -1330,6 +1331,9 @@ def test_command_total_detector_reports_a_stale_figure() -> None:
     text = 'the `stp` and `radio` groups, 68 commands in all.\nand 98 commands in all.\n'
     assert command_total_problems('demo.md', text, 98) == ['demo.md:1: 68 commands in all, not 98']
     assert command_total_problems('demo.md', 'no total here\n', 98) == []
+    assert command_total_problems('README.md', '101 commands in 18 groups;\n', 98) == [
+        'README.md:1: 101 commands in 18 groups, not 98'
+    ]
 
 
 def test_the_codemaps_command_total_matches_the_typer_tree() -> None:
