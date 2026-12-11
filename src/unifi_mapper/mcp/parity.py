@@ -49,6 +49,23 @@ CLI_ONLY: dict[str, str] = {
     'vlan-traffic sample': 'writer: an SSH collector that appends to the local store',
     'vlan-traffic rollup': 'writer: rolls the local store up offline',
     'discover': 'writer: the port-naming workflow (preview by default, --apply writes names)',
+    # The site-wide default-network migration: every command, its reads included, stays on
+    # the CLI with the plan it builds and the writes it gates.
+    **{
+        f'migrate home-vlan {command}': (
+            'writer: site-wide network migration; issue 019 rules, CLI only'
+        )
+        for command in (
+            'snapshot',
+            'preflight',
+            'plan',
+            'show',
+            'apply',
+            'verify',
+            'rollback',
+            'diff',
+        )
+    },
     # Terminal-only by nature.
     'ports plans': 'by nature: lists and shows the local plan files the port-change tools write',
     'install-completions': 'by nature: installs shell completions',

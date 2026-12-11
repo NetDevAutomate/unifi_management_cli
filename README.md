@@ -121,7 +121,7 @@ and RouterOS settings.
 
 ## What you can do
 
-104 commands in 12 groups; `unifi-mapper --help` lists them and
+116 commands in 13 groups; `unifi-mapper --help` lists them and
 [docs/reference/cli.md](docs/reference/cli.md) has an example for each. The ones people
 reach for first:
 

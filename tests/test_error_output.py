@@ -44,6 +44,8 @@ APPS = {
     'gateway_app': typer_cli.gateway_app,
     'vlan_traffic_app': typer_cli.vlan_traffic_app,
     'routeros_app': typer_cli.routeros_app,
+    'migrate_app': typer_cli.migrate_app,
+    'home_vlan_app': typer_cli.home_vlan_app,
     'inventory_app': inventory_cli.inventory_app,
 }
 

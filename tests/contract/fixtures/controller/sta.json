@@ -19,5 +19,26 @@
     "uptime": 86400,
     "vlan": 1,
     "wired_rate_mbps": 2500
+  },
+  {
+    "_id": "650000000000000000000c02",
+    "first_seen": 1763164800,
+    "hostname": "desktop",
+    "ip": "192.0.2.40",
+    "is_guest": false,
+    "is_wired": true,
+    "last_seen": 1763251200,
+    "mac": "02:00:00:00:00:0e",
+    "network": "Home LAN",
+    "network_id": "65a000000000000000000001",
+    "oui": "Generic",
+    "satisfaction": 100,
+    "site_id": "65c000000000000000000001",
+    "sw_depth": 2,
+    "sw_mac": "02:00:00:00:00:0d",
+    "sw_port": 2,
+    "uptime": 3600,
+    "vlan": 1,
+    "wired_rate_mbps": 1000
   }
 ]

@@ -324,6 +324,9 @@ READS_A_PROFILE_ID = {
     'ports/plan.py': "the rollback plan restores the override's previous portconf_id",
     'ports/planner.py': 'reports the override the plan replaces as rollback_profile_id',
     'ports/profiles.py': 'counts how many overrides point at each profile (ports_using)',
+    # The home-VLAN migration (issue 111) resolves profiles through effective_profile_id; its
+    # snapshot names the key only to keep it when trimming the port table.
+    'migrate/snapshot.py': 'keeps portconf_id among the port-table keys a snapshot records',
 }
 
 

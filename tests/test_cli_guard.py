@@ -37,7 +37,9 @@ runner = CliRunner()
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = REPO / 'src' / 'unifi_mapper'
 TYPER_CLI = PACKAGE / 'typer_cli.py'
-GUARD_HELPERS = frozenset({'_run_analysis', '_run_gateway_ssh', '_run_port_change'})
+GUARD_HELPERS = frozenset(
+    {'_run_analysis', '_run_gateway_ssh', '_run_port_change', '_run_migration'}
+)
 DIRECT_ASYNCIO_RUN_SITES = 7  # the write paths (issue 064); never raise it
 API = '/proxy/network/api/s/default'
 
@@ -342,10 +344,15 @@ def _own_clients(tree: ast.AST) -> list[int]:
     return [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and own(n)]
 
 
-# The one module allowed its own client: apply_port_plan's write client is built on explicit
+# The modules allowed their own client: apply_port_plan's write client is built on explicit
 # credentials precisely so it can never be the shared read-only one (write-policy council
-# 2026-11-15, issue 019 decision). Exactly one constructor, in default_write_client.
-WRITE_CLIENT_MODULES = {'ports/apply.py': 'default_write_client'}
+# 2026-11-15, issue 019 decision), and the migration's apply follows the same rule. Exactly
+# one constructor per module, in default_write_client.
+WRITE_CLIENT_MODULES = {
+    'ports/apply.py': 'default_write_client',
+    # The home-VLAN migration's phases (issue 111): the same rule, its own write client.
+    'migrate/apply.py': 'default_write_client',
+}
 
 
 @pytest.mark.parametrize('path', CONTROLLER_MODULES, ids=lambda p: str(p.relative_to(PACKAGE)))

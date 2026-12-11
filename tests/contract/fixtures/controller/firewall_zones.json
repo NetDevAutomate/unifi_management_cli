@@ -1,0 +1,29 @@
+[
+  {
+    "_id": "661000000000000000000001",
+    "default_zone": true,
+    "name": "Internal",
+    "network_ids": [
+      "65a000000000000000000001",
+      "65a000000000000000000002",
+      "65a000000000000000000003"
+    ],
+    "zone_key": "internal"
+  },
+  {
+    "_id": "661000000000000000000002",
+    "default_zone": false,
+    "name": "IoT",
+    "network_ids": [
+      "65a000000000000000000004"
+    ],
+    "zone_key": null
+  },
+  {
+    "_id": "661000000000000000000003",
+    "default_zone": true,
+    "name": "External",
+    "network_ids": [],
+    "zone_key": "external"
+  }
+]
