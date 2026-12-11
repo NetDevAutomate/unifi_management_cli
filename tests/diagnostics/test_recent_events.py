@@ -171,9 +171,9 @@ def test_category_severity_and_text_filters() -> None:
         'totalElements': 2,
     }
     client, _ = _guarded_client(
-        system_log=lambda path, **_: log
-        if 'device-alert' in path
-        else {'data': [], 'totalElements': 0}
+        system_log=lambda path, **_: (
+            log if 'device-alert' in path else {'data': [], 'totalElements': 0}
+        )
     )
     by_category = _recent(client, since_hours=1, category='security')
     assert [e.key for e in by_category.events] == ['K1']

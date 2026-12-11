@@ -842,9 +842,11 @@ def read_vlan_traffic_report(
     since = until - _PERIOD_SECONDS[period]
     aggregates = _read(
         path,
-        lambda conn: _raw_rates(conn, since, until)
-        if tier == 'raw'
-        else _rollup_rates(conn, tier, since, until),
+        lambda conn: (
+            _raw_rates(conn, since, until)
+            if tier == 'raw'
+            else _rollup_rates(conn, tier, since, until)
+        ),
     )
     vlans = []
     for vlan_id, agg in sorted(aggregates.items()):

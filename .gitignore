@@ -138,3 +138,25 @@ docs/solutions/
 
 # Playwright MCP browser console logs
 .playwright-mcp/
+
+# Agentic Agent Files
+.crush/
+.opencode/
+.windsurf/
+.aider/
+.speckit/
+.openspec/
+
+# IDE Files
+*.code-workspace
+.zed/
+
+# Secrets: never commit these (repo_init)
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*

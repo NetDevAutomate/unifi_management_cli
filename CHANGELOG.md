@@ -206,6 +206,11 @@ The current release is 0.4.0; only the latest release is supported.
 
 ### Changed
 
+- The pre-commit hook revisions are pinned to commit hashes, ruff moves from 0.14.8 to
+  0.17.7 (two lambdas reformatted), and `mixed-line-ending` and `ruff-check` are added. A
+  `.gitleaks.toml` exempts only the `hashed_secret` lines of `.secrets.baseline` from
+  gitleaks' `generic-api-key` rule. `.gitignore` covers more agent and editor directories
+  and key-file patterns.
 - The MCP control boundary now reads "no write over MCP, with one plan-bound exception";
   `search_tools`, `get_tool_info` and the guide's index show `apply_port_plan` as mutating.
   Registered tools: 104 in 9 categories (89 on the direct surface, 90 with port writes on).
